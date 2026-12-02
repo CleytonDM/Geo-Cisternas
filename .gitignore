@@ -1,0 +1,64 @@
+# ===== Dados (LGPD): nada de dados no Git =====
+dados/brutos_privado/*
+dados/processados_privado/*
+dados/publicos/*
+dados/referencias/*
+!dados/**/README.md
+
+# Qualquer arquivo de dados, em qualquer pasta
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.parquet
+*.zip
+*.7z
+*.gpkg
+*.shp
+*.shx
+*.dbf
+*.prj
+*.cpg
+*.geojson
+*.geojsonl
+*.fgb
+*.mbtiles
+*.pmtiles
+*.sqlite
+*.db
+
+# Tiles e dados gerados para o site
+site/tiles/*
+!site/tiles/README.md
+site/data/*
+!site/data/README.md
+*.gz
+
+# Segredos e configuração local
+.env
+.env.*
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Node
+node_modules/
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Capturas de teste (mostram ficha de ponto, comunidade e nº de pessoas): fora do repositório.
+# As capturas para o README ficam em docs/capturas_publicas/ (zoom amplo, sem ficha).
+docs/capturas/
+
+# Manual de marca e malhas baixadas ficam em dados/referencias/ (já ignorado acima).
+
+# Modelo de configuração do R2 (sem segredos) pode ir para o Git
+!.env.exemplo

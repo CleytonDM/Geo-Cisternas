@@ -1,0 +1,9 @@
+#!/bin/sh
+# Barra commits com CPF válido, colunas pessoais em arquivos de dados ou arquivos de dados/brutos.
+# Ativar (uma vez por clone):  git config core.hooksPath .githooks
+RAIZ="$(git rev-parse --show-toplevel)"
+if [ -x "$RAIZ/.venv/Scripts/python.exe" ]; then PY="$RAIZ/.venv/Scripts/python.exe"
+elif [ -x "$RAIZ/.venv/bin/python" ]; then PY="$RAIZ/.venv/bin/python"
+elif command -v python3 >/dev/null 2>&1; then PY=python3
+else PY=python; fi
+exec "$PY" "$RAIZ/pipeline/verificar_commit.py"

@@ -1,0 +1,75 @@
+# Configuração do pipeline de dados do mapa de tecnologias sociais (Programa Cisternas).
+# Caminhos relativos são resolvidos a partir da raiz do projeto.
+#
+# Para trocar a base de entrada (ex.: base com coordenadas corrigidas), altere [entrada]
+# e, se for o caso, [colunas]. Também é possível passar --entrada na linha de comando:
+#   .venv\Scripts\python pipeline\02_gerar_publico.py --entrada dados\brutos_privado\outra_base.csv
+
+[entrada]
+# Aceita .csv (lido como texto) ou .parquet.
+arquivo = "dados/brutos_privado/_WITH_RESP_FAMILIAR_FORMATO_AS_SELECT_TCB_PK_TEC_CONSTR_BENEF_TC_202612021132.csv"
+delimitador = ","        # só para CSV
+aspas = '"'              # só para CSV
+
+[colunas]
+# Nomes das colunas de coordenadas na base de entrada. Podem estar em texto
+# ("'-9,123" com apóstrofo/vírgula) ou já numéricas — o script detecta.
+latitude = "GE_LATITUDE"
+longitude = "GE_LONGITUDE"
+# Nomes com que as coordenadas saem na base pública.
+latitude_saida = "GE_LATITUDE"
+longitude_saida = "GE_LONGITUDE"
+id = "ID_TEC_SOC_CONSTRUIDA"
+municipio_ibge = "CO_IBGE"
+
+# Campos PESSOAIS (LGPD): removidos e verificados na saída. Nunca publicar.
+pessoais = [
+  "ID_BENEFICIARIO", "NO_BENEFICIARIO", "NU_CPF", "CO_FAMILIAR_FAM",
+  "NU_NIS_BENEFICIARIO", "TP_SEXO",
+]
+# Outros campos removidos por não terem utilidade (sempre vazio / redundante).
+remover = ["ANEXO_ESCOLAR", "DT_REGISTRO"]
+
+[tipos]
+# Conversões aplicadas (TRY_CAST) se a coluna existir; as demais ficam como texto.
+timestamp = ["DT_INICIO_CONSTR", "DT_FIM_CONSTR", "DT_INFO", "DT_CRIACAO", "DH_GERACAO"]
+inteiro = ["ID_TEC_SOC_CONSTRUIDA", "ANO_INSTRUMENTO", "ANO_CONTRATO", "QT_PESSOA_FAMILIA"]
+
+[qualidade]
+# Retângulo envolvente do Brasil (graus decimais).
+lat_min = -34.0
+lat_max = 5.3
+lon_min = -74.0
+lon_max = -34.0
+min_casas_decimais = 4
+# Teste ponto-em-polígono com a malha municipal oficial do IBGE (ver docs/fontes_referencias.md).
+malha_municipal = "dados/referencias/ibge_malha_municipal_2025/BR_Municipios_2025.shp"
+malha_coluna_codigo = "CD_MUN"
+malha_coluna_nome = "NM_MUN"
+malha_coluna_uf = "SIGLA_UF"
+# Fora da poligonal do município informado, mas a até esta distância do limite: "na_divisa_municipal" (aviso leve).
+# Além dela: "fora_do_municipio".
+tolerancia_divisa_m = 1000
+
+[saida]
+parquet = "dados/publicos/cisternas_publico.parquet"
+pontos = "dados/publicos/cisternas_pontos.fgb"
+pmtiles = "site/tiles/cisternas.pmtiles"
+
+[tiles]
+camada = "cisternas"
+minzoom = 0
+maxzoom = 14
+# Atributos levados para os vector tiles (popup e filtros).
+atributos = [
+  "ID_TEC_SOC_CONSTRUIDA", "SG_TECNOLOGIA", "NU_MODELO_TECNOLOGIA", "SG_UF", "NO_MUNICIPIO",
+  "CO_IBGE", "DT_INICIO_CONSTR", "DT_FIM_CONSTR", "SG_ENTIDADE_PARCEIRA",
+  "SG_ENTIDADE_EXECUTORA", "QUALIDADE_COORD",
+  "NO_COMUNIDADE", "QT_PESSOA_FAMILIA", "DT_CRIACAO", "DT_INFO",
+  "CO_IBGE_PONTO", "NO_MUNICIPIO_PONTO", "DIST_LIMITE_MUN_M",
+]
+
+[tiles.calculados]
+# Nome = expressão SQL (DuckDB) sobre colunas do parquet público.
+# CONTRATO = "nº/ano" do contrato; junto com SG_ENTIDADE_EXECUTORA identifica o contrato.
+CONTRATO = "NU_CONTRATO || '/' || ANO_CONTRATO::VARCHAR"

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mapa das Tecnologias Sociais — Programa Cisternas</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+  <div id="mapa" aria-label="Mapa"></div>
+
+  <!-- Barra superior flutuante: menu + busca de município -->
+  <div id="topo" class="cartao">
+    <button id="btn-menu" class="icone" aria-label="Abrir/fechar painel de filtros" aria-expanded="true" title="Filtros">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <div class="busca">
+      <input id="busca-municipio" type="search" placeholder="Buscar município…" autocomplete="off"
+             aria-label="Buscar município" aria-autocomplete="list" aria-controls="lista-municipios">
+      <ul id="lista-municipios" class="sugestoes" role="listbox" hidden></ul>
+    </div>
+  </div>
+
+  <!-- Barra lateral: topo fixo (logo, totalizador, filtros ativos), corpo rolável, rodapé fixo -->
+  <aside id="painel" aria-label="Filtros">
+    <div class="painel-topo">
+      <div class="painel-cabeca">
+        <img id="logo-barra" alt="Programa Cisternas">
+        <button id="btn-fechar-painel" class="icone" aria-label="Recolher painel" title="Recolher painel">✕</button>
+      </div>
+      <section class="totalizador" aria-live="polite">
+        <div class="total-num" id="total-num">—</div>
+        <div class="total-rot">tecnologias na seleção</div>
+        <div class="total-det" id="total-det"></div>
+      </section>
+      <div id="chips" class="chips" aria-label="Filtros ativos" hidden></div>
+    </div>
+
+    <div class="painel-corpo">
+      <details class="secao" id="sec-periodo" open>
+        <summary><span class="sec-tit">Período</span><span class="sec-resumo" id="res-periodo"></span><svg class="chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+        <div class="sec-corpo">
+          <p class="nota">Data usada: <b>conclusão da construção</b>; se ausente, início da construção.</p>
+          <div class="seg" role="radiogroup" aria-label="Tipo de período" id="tempo-modo">
+            <label><input type="radio" name="tempo" value="todos" checked> Todos</label>
+            <label><input type="radio" name="tempo" value="ano"> Ano</label>
+            <label><input type="radio" name="tempo" value="mes"> Mês</label>
+            <label><input type="radio" name="tempo" value="intervalo"> Intervalo</label>
+          </div>
+          <label class="campo tempo-campo" data-modo="ano" hidden><span class="rotulo">Ano</span><select id="tempo-ano"></select></label>
+          <label class="campo tempo-campo" data-modo="mes" hidden><span class="rotulo">Mês</span><input id="tempo-mes" type="month"></label>
+          <div class="tempo-campo duas" data-modo="intervalo" hidden>
+            <label class="campo"><span class="rotulo">De</span><input id="tempo-de" type="date"></label>
+            <label class="campo"><span class="rotulo">Até</span><input id="tempo-ate" type="date"></label>
+          </div>
+        </div>
+      </details>
+      <details class="secao" id="sec-local" open>
+        <summary><span class="sec-tit">Local</span><span class="sec-resumo" id="res-local"></span><svg class="chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+        <div class="sec-corpo">
+          <label class="campo"><span class="rotulo">UF</span>
+            <select id="f-uf"><option value="">Todas</option></select>
+          </label>
+          <div class="campo">
+            <label class="rotulo" for="f-municipio">Município</label>
+            <div class="busca campo-busca">
+              <input id="f-municipio" type="search" placeholder="Digite o nome do município" autocomplete="off"
+                     aria-autocomplete="list" aria-controls="lista-municipios-painel">
+              <ul id="lista-municipios-painel" class="sugestoes" role="listbox" hidden></ul>
+            </div>
+            <span class="dica">Também pela busca no topo do mapa.</span>
+          </div>
+          <label class="campo"><span class="rotulo">Comunidade</span>
+            <input id="f-comunidade" list="lista-comunidades" placeholder="Selecione um município antes" disabled autocomplete="off">
+            <datalist id="lista-comunidades"></datalist>
+          </label>
+          <label class="check"><input type="checkbox" id="f-area" checked disabled> Área da comunidade</label>
+          <label class="check"><input type="checkbox" id="f-calor" disabled> Mapa de calor</label>
+          <div id="area-info" class="area-info" hidden></div>
+        </div>
+      </details>
+      <details class="secao" id="sec-tecnologia" open>
+        <summary><span class="sec-tit">Tecnologia</span><span class="sec-resumo" id="res-tecnologia"></span><svg class="chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+        <div class="sec-corpo">
+          <div class="acoes-mini">
+            <button id="mod-todos" class="link">marcar todos</button> · <button id="mod-nenhum" class="link">desmarcar todos</button>
+          </div>
+          <div id="lista-modelos" class="lista-check recolhida"></div>
+          <button id="mod-mais" class="link mais"></button>
+        </div>
+      </details>
+      <details class="secao" id="sec-parceria">
+        <summary><span class="sec-tit">Parceria e contrato</span><span class="sec-resumo" id="res-parceria"></span><svg class="chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+        <div class="sec-corpo">
+          <label class="campo"><span class="rotulo">Entidade parceira</span>
+            <select id="f-parceira"><option value="">Todas</option></select>
+          </label>
+          <label class="campo"><span class="rotulo">Contrato (nº/ano — executora)</span>
+            <select id="f-contrato"><option value="">Todos</option></select>
+          </label>
+        </div>
+      </details>
+      <details class="secao desabilitado" id="sec-unidades">
+        <summary><span class="sec-tit">Unidades territoriais especiais <span class="selo">em breve</span></span><span class="sec-resumo" id="res-unidades"></span><svg class="chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+        <div class="sec-corpo">
+          <p class="nota">FLONA, RESEX, Terras Indígenas e territórios quilombolas — aguardando as malhas oficiais.</p>
+          <label class="check"><input type="checkbox" disabled> Florestas Nacionais (FLONA)</label>
+          <label class="check"><input type="checkbox" disabled> Reservas Extrativistas (RESEX)</label>
+          <label class="check"><input type="checkbox" disabled> Terras Indígenas</label>
+          <label class="check"><input type="checkbox" disabled> Territórios quilombolas</label>
+        </div>
+      </details>
+      <details class="secao" id="sec-cores" open>
+        <summary><span class="sec-tit">Cores</span><span class="sec-resumo" id="res-cores"></span><svg class="chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+        <div class="sec-corpo">
+          <div class="seg" role="radiogroup" aria-label="Cor dos pontos">
+            <label><input type="radio" name="cor" value="unica" checked> Cor única</label>
+            <label><input type="radio" name="cor" value="modelo"> Por modelo</label>
+            <label><input type="radio" name="cor" value="qualidade"> Qualidade da coordenada</label>
+          </div>
+          <div id="legenda" class="legenda" hidden></div>
+        </div>
+      </details>
+      <p class="nota rodape">Em zoom afastado o mapa mostra uma amostra dos pontos; aproxime para ver todos.
+        As coordenadas não foram corrigidas: pontos com problema aparecem onde foram registrados.</p>
+    </div>
+
+    <div class="painel-rodape">
+      <button id="btn-limpar" class="botao" disabled>Limpar filtros</button>
+    </div>
+  </aside>
+
+  <!-- Ficha da tecnologia -->
+  <aside id="ficha" aria-label="Ficha da tecnologia" hidden>
+    <div class="ficha-cabeca">
+      <h2 id="ficha-titulo">Tecnologia</h2>
+      <button id="btn-fechar-ficha" class="icone" aria-label="Fechar ficha">✕</button>
+    </div>
+    <div id="ficha-nav" class="ficha-nav" hidden>
+      <button id="ficha-ant" class="icone mini" aria-label="Anterior">‹</button>
+      <span id="ficha-pos"></span>
+      <button id="ficha-prox" class="icone mini" aria-label="Próxima">›</button>
+    </div>
+    <div id="ficha-corpo"></div>
+  </aside>
+
+  <!-- Seletor de mapa base -->
+  <div id="base" class="cartao seg-base" role="radiogroup" aria-label="Mapa base">
+    <button data-base="satelite" class="ativo">Satélite</button>
+    <button data-base="mapa">Mapa</button>
+  </div>
+
+  <img id="logo-mapa" alt="Programa Cisternas" hidden>
+  <div id="texto-mapa" aria-hidden="true" hidden></div>
+  <div id="aviso" class="cartao aviso" hidden></div>
+
+  <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
+  <script src="config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
