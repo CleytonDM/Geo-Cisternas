@@ -3,7 +3,7 @@
 // - rodando localmente (servir.bat / localhost): nas pastas do próprio site (./tiles, ./data);
 // - publicado (GitHub Pages): no bucket do Cloudflare R2. Troque DADOS_BASE_URL pela URL pública do bucket
 //   (ex.: https://pub-xxxxxxxx.r2.dev ou um domínio próprio), sem barra no final.
-const DADOS_BASE_URL = "https://DADOS_BASE_URL.r2.dev";
+const DADOS_BASE_URL = "https://pub-62b1ed846c22491780348c7ec16f5e68.r2.dev";
 const LOCAL = ["localhost", "127.0.0.1", "[::1]", ""].includes(location.hostname);
 const BASE = LOCAL ? "." : DADOS_BASE_URL;
 

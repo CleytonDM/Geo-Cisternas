@@ -116,8 +116,13 @@ def main() -> None:
     bucket = env["R2_BUCKET"]
     if args.cors:
         regras = json.loads((RAIZ / "pipeline" / "r2" / "cors.json").read_text(encoding="utf-8"))
-        s3.put_bucket_cors(Bucket=bucket, CORSConfiguration={"CORSRules": regras})
-        print("CORS aplicado ao bucket.")
+        try:
+            s3.put_bucket_cors(Bucket=bucket, CORSConfiguration={"CORSRules": regras})
+            print("CORS aplicado ao bucket.")
+        except s3.exceptions.ClientError as e:
+            # Tokens "Object Read & Write" não podem alterar configurações do bucket.
+            print(f"AVISO: não foi possível aplicar o CORS ({e.response['Error'].get('Code')}). "
+                  "Configure no painel: R2 > bucket > Settings > CORS Policy, com o conteúdo de pipeline/r2/cors.json.")
 
     cfg = TransferConfig(multipart_threshold=64 * 1024 * 1024, multipart_chunksize=64 * 1024 * 1024)
     enviados = pulados = 0
