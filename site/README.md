@@ -54,6 +54,7 @@ Tudo fica em **`config.js`**:
   - modelo (múltipla escolha);
   - entidade parceira e contrato (nº/ano e executora).
   - **Unidades territoriais especiais** aparecem como "em breve", porque ainda faltam as malhas.
+- **Exibição → "Ocultar pontos fora do município"** (ligado por padrão): esconde no mapa, no mapa de calor e na legenda de qualidade os pontos que caem fora do limite IBGE do município informado, a mais de 1 km da divisa, inclusive no mar ou fora do Brasil. Os pontos na divisa continuam visíveis. O totalizador continua contando todas as tecnologias e mostra quantas estão no mapa, quantas estão ocultas e quantas não têm coordenada.
 - **Totalizador:** soma o cubo agregado conforme os filtros. Mostra o total de tecnologias e quantas delas têm coordenada utilizável no mapa.
 - **Cores:** cor única, cor por modelo (com seletor de cor para cada modelo e legenda) ou cor pela qualidade da coordenada.
 - **Município:** ao escolher, o mapa aproxima e mostra o contorno do IBGE. Para UF funciona igual.

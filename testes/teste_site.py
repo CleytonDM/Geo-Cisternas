@@ -83,9 +83,9 @@ def main() -> None:
     mun_cod, mun_nome, mun_uf = duckdb.sql(
         f"SELECT CO_IBGE, any_value(NO_MUNICIPIO), any_value(SG_UF) FROM read_parquet('{PQ}') "
         "WHERE SG_UF='PE' GROUP BY 1 ORDER BY count(*) DESC LIMIT 1").fetchall()[0]
-    parc, ct, exe = duckdb.sql(
-        f"SELECT SG_ENTIDADE_PARCEIRA, NU_CONTRATO || '/' || ANO_CONTRATO, SG_ENTIDADE_EXECUTORA "
-        f"FROM read_parquet('{PQ}') WHERE SG_ENTIDADE_PARCEIRA <> 'AP1MC' GROUP BY ALL ORDER BY count(*) DESC LIMIT 1").fetchall()[0]
+    parc, ct, exe, uf_ct = duckdb.sql(
+        f"SELECT SG_ENTIDADE_PARCEIRA, NU_CONTRATO || '/' || ANO_CONTRATO, SG_ENTIDADE_EXECUTORA, mode(SG_UF) "
+        f"FROM read_parquet('{PQ}') WHERE SG_ENTIDADE_PARCEIRA <> 'AP1MC' GROUP BY 1, 2, 3 ORDER BY count(*) DESC LIMIT 1").fetchall()[0]
 
     mes = duckdb.sql(
         f"SELECT strftime({REF}, '%Y-%m') FROM read_parquet('{PQ}') WHERE CO_IBGE='{mun_cod}' "
@@ -130,6 +130,30 @@ def main() -> None:
         ok("campo de município no painel (sincronizado com a busca do topo)",
            page.evaluate("window.__app.st.mun") == mun_cod and page.input_value("#busca-municipio").startswith(mun_nome))
         page.click("#btn-limpar")
+        esperar_mapa(page)
+
+        # 1c. Seletor "Ocultar pontos fora do município" (ligado por padrão)
+        MERC = '"GE_LATITUDE" IS NOT NULL AND "GE_LONGITUDE" IS NOT NULL AND abs("GE_LATITUDE") <= 85.0511 AND abs("GE_LONGITUDE") <= 180'
+        VIS = "(coalesce(CO_IBGE_PONTO = CO_IBGE, false) OR coalesce(DIST_LIMITE_MUN_M, 1e12) <= 1000)"
+        e_vis, e_ocu = esperado(f"{MERC} AND {VIS}"), esperado(f"{MERC} AND NOT {VIS}")
+        e_sem = esperado("true") - e_vis - e_ocu
+        num = lambda t: int(t.replace(".", ""))  # noqa: E731
+        import re as _re
+        det = page.inner_text("#total-det")
+        nums = [num(x) for x in _re.findall(r"[\d.]+", det)]
+        RUINS = "['fora_do_municipio','fora_brasil_lat_eh_lon','fora_brasil_duas_latitudes','fora_brasil_outros','magnitude_impossivel','invertida','lat_igual_lon']"
+        ruins_vis = page.evaluate(f"window.__mapa.queryRenderedFeatures({{layers:['pontos']}}).filter(f => {RUINS}.includes(f.properties.QUALIDADE_COORD)).length")
+        ok("seletor 'ocultar fora do município' ligado por padrão",
+           page.is_checked("#f-ocultar-fora") and nums == [e_vis, e_ocu, e_sem] and ruins_vis == 0,
+           f"tela={nums} parquet={[e_vis, e_ocu, e_sem]} pontos ruins visíveis={ruins_vis}")
+        page.click("label.switch")
+        esperar_mapa(page)
+        det2 = [num(x) for x in _re.findall(r"[\d.]+", page.inner_text("#total-det"))]
+        ruins_vis2 = page.evaluate(f"window.__mapa.queryRenderedFeatures({{layers:['pontos']}}).filter(f => {RUINS}.includes(f.properties.QUALIDADE_COORD)).length")
+        ok("desligar o seletor mostra os pontos fora do município",
+           not page.is_checked("#f-ocultar-fora") and det2 == [e_vis + e_ocu, e_sem] and ruins_vis2 > 0,
+           f"tela={det2} parquet={[e_vis + e_ocu, e_sem]} pontos fora visíveis={ruins_vis2}")
+        page.click("label.switch")
         esperar_mapa(page)
 
         # 2. Satélite -> mapa -> satélite
@@ -206,6 +230,8 @@ def main() -> None:
         page.wait_for_timeout(300)
         e = esperado(f"SG_ENTIDADE_PARCEIRA='{parc}' AND NU_CONTRATO || '/' || ANO_CONTRATO='{ct}' AND SG_ENTIDADE_EXECUTORA='{exe}'")
         ok("totalizador parceira+contrato", total_tela(page) == e, f"tela={total_tela(page)} parquet={e}")
+        # aproxima na UF dos pontos do contrato: em zoom nacional os tiles trazem só uma amostra
+        page.evaluate(f"(() => {{ const u = window.__app.resumo.ufs.find(x => x.sigla === '{uf_ct}'); window.__mapa.fitBounds(u.bbox, {{duration: 0}}); }})()")
         esperar_mapa(page)
         props = page.evaluate("window.__mapa.queryRenderedFeatures({layers:['pontos']}).map(f => [f.properties.CONTRATO, f.properties.SG_ENTIDADE_EXECUTORA])")
         ok("mapa filtra por contrato", len(props) > 0 and all(c == ct and x == exe for c, x in props),

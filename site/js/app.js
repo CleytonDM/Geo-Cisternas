@@ -50,7 +50,7 @@
   const st = {
     uf: null, mun: null, munIdx: -1, com: null, modelos: new Set(),
     parceira: null, contrato: null, tempo: "todos", ano: null, mes: null, de: null, ate: null,
-    cor: "unica", base: "satelite", calor: false, area: true,
+    cor: "unica", base: "satelite", calor: false, area: true, ocultarFora: true,
   };
   let resumo, cubo, map, coresModelo = {}, baseLayers = [], fichaLista = [], fichaPos = 0;
   let idxUf = {}, munPorCod = {}, munUfIdx;
@@ -115,7 +115,7 @@
     const conAlvo = st.contrato == null ? -1 : st.contrato;
     const [a, b] = intervaloTempo();
     const d0 = a ? paraDia(a) : -1, d1 = b ? paraDia(b) : 1e9;
-    let total = 0, noMapa = 0;
+    let total = 0, noMapa = 0, ocultos = 0;
     for (let i = 0; i < N; i++) {
       if (munAlvo >= 0 ? mun[i] !== munAlvo : (ufAlvo >= 0 && munUfIdx[mun[i]] !== ufAlvo)) continue;
       if (comAlvo >= 0 && com[i] !== comAlvo) continue;
@@ -124,9 +124,10 @@
       if (conAlvo >= 0 && contrato[i] !== conAlvo) continue;
       if (dia[i] < d0 || dia[i] > d1) continue;
       total += n[i];
-      if (mapa[i]) noMapa += n[i];
+      if (mapa[i] === 1 || (mapa[i] === 2 && !st.ocultarFora)) noMapa += n[i];
+      else if (mapa[i] === 2) ocultos += n[i];
     }
-    return { total, noMapa };
+    return { total, noMapa, ocultos };
   }
 
   // ------------------------------------------------------------------ filtro do mapa
@@ -149,8 +150,14 @@
     const [a, b] = intervaloTempo();
     if (a) f.push([">=", REF, a]);
     if (b) f.push(["<=", REF, b]);
+    if (st.ocultarFora) f.push(EXPR_NO_MUNICIPIO);
     return f;
   }
+  // Ponto dentro do município informado ou a até a tolerância (na divisa). Fora do Brasil/mar: CO_IBGE_PONTO nulo.
+  const TOL_DIVISA = 1000;
+  const EXPR_NO_MUNICIPIO = ["any",
+    ["==", ["get", "CO_IBGE_PONTO"], ["get", "CO_IBGE"]],
+    ["<=", ["to-number", ["coalesce", ["get", "DIST_LIMITE_MUN_M"], 1e12]], TOL_DIVISA]];
 
   function exprCor() {
     if (st.cor === "modelo") {
@@ -179,10 +186,12 @@
       map.setLayoutProperty("calor", "visibility", calor ? "visible" : "none");
     }
     if (cubo) {
-      const { total, noMapa } = contar();
+      const { total, noMapa, ocultos } = contar();
       $("total-num").textContent = fmt.format(total);
-      const sem = total - noMapa;
-      $("total-det").textContent = `${fmt.format(noMapa)} no mapa` + (sem ? ` · ${fmt.format(sem)} sem coordenada` : "");
+      const sem = total - noMapa - ocultos;
+      $("total-det").textContent = `${fmt.format(noMapa)} no mapa`
+        + (ocultos ? ` · ${fmt.format(ocultos)} ocultos (fora do município)` : "")
+        + (sem ? ` · ${fmt.format(sem)} sem coordenada` : "");
     }
     legenda();
     resumoFiltros();
@@ -235,6 +244,7 @@
     const nm = st.modelos.size, tot = resumo.modelos.length;
     $("res-tecnologia").textContent = nm < tot ? `${nm} selecionada${nm === 1 ? "" : "s"}` : "";
     $("res-parceria").textContent = [st.parceira, st.contrato != null ? "1 contrato" : ""].filter(Boolean).join(" · ");
+    $("res-exibicao").textContent = st.ocultarFora ? "" : "mostrando fora do município";
     $("res-cores").textContent = st.cor === "modelo" ? "por modelo" : st.cor === "qualidade" ? "por qualidade" : "";
   }
 
@@ -273,13 +283,23 @@
     } else {
       Object.entries(C.coresQualidade).forEach(([k, v]) => {
         if (k === "sem_coordenada") return;
+        if (st.ocultarFora && OCULTAS_PELO_SELETOR.has(k)) return;
         const d = document.createElement("div");
         d.innerHTML = `<span class="bola" style="background:${v}"></span><span></span>`;
         d.lastChild.textContent = ROTULO_QUALIDADE[k];
         el.append(d);
       });
+      if (st.ocultarFora) {
+        const n = document.createElement("span"); n.className = "aviso-legenda";
+        n.textContent = "Pontos fora do município (e fora do Brasil) estão ocultos. Desligue em Exibição para vê-los.";
+        el.append(n);
+      }
     }
   }
+
+  // Categorias que, com o seletor ligado, não aparecem no mapa.
+  const OCULTAS_PELO_SELETOR = new Set(["fora_do_municipio", "fora_brasil_lat_eh_lon", "fora_brasil_duas_latitudes",
+    "fora_brasil_outros", "magnitude_impossivel", "invertida", "lat_igual_lon"]);
 
   // ------------------------------------------------------------------ mapa base
   function aplicarBase() {
@@ -598,6 +618,7 @@
     $("f-comunidade").addEventListener("change", (e) => selecionarComunidade(e.target.value));
     $("f-calor").addEventListener("change", (e) => { st.calor = e.target.checked; atualizar(); });
     $("f-area").addEventListener("change", (e) => { st.area = e.target.checked; mostrarArea(false); });
+    $("f-ocultar-fora").addEventListener("change", (e) => { st.ocultarFora = e.target.checked; atualizar(); });
 
     // Modelos
     const lista = $("lista-modelos");

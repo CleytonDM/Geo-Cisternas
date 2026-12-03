@@ -87,6 +87,7 @@ def main() -> None:
     col = cfg["colunas"]
     lat, lon = col.get("latitude_saida", col["latitude"]), col.get("longitude_saida", col["longitude"])
     pq = caminho(cfg["saida"]["parquet"]).as_posix()
+    TOL = float(cfg["qualidade"].get("tolerancia_divisa_m", 1000))
 
     con = duckdb.connect()
     con.execute(f"""
@@ -98,7 +99,11 @@ def main() -> None:
           NU_CONTRATO || '/' || ANO_CONTRATO::VARCHAR AS contrato, SG_ENTIDADE_EXECUTORA AS executora,
           NO_COMUNIDADE AS comunidade,
           date_diff('day', DATE '{DIA0}', coalesce(DT_FIM_CONSTR, DT_INICIO_CONSTR)::DATE) AS dia,
-          ("{lat}" IS NOT NULL AND "{lon}" IS NOT NULL AND abs("{lat}") <= {LAT_MERC} AND abs("{lon}") <= 180) AS mapa,
+          -- mapa: 0 = sem coordenada utilizável (não está nos tiles); 1 = no mapa; 2 = no mapa, mas fora do
+          -- município informado além da tolerância (inclui fora do Brasil/mar): oculto pelo seletor do site.
+          CASE WHEN NOT ("{lat}" IS NOT NULL AND "{lon}" IS NOT NULL AND abs("{lat}") <= {LAT_MERC} AND abs("{lon}") <= 180) THEN 0
+               WHEN CO_IBGE_PONTO = CO_IBGE OR coalesce(DIST_LIMITE_MUN_M, 1e12) <= {TOL} THEN 1
+               ELSE 2 END AS mapa,
           "{lat}" AS lat, "{lon}" AS lon, QUALIDADE_COORD AS qual
         FROM read_parquet('{pq}')""")
     q = lambda s: con.execute(s).fetchall()  # noqa: E731
@@ -157,7 +162,7 @@ def main() -> None:
         if k > 65535:
             sys.exit("ERRO: contagem > 65535 numa célula do cubo")
         a_mun[i] = mun_idx[cod]; a_mod[i] = mod_idx[mo]; a_par[i] = par_idx[pa_]
-        a_con[i] = con_idx[(ct, ex)]; a_dia[i] = dia; a_n[i] = k; a_map[i] = 1 if mp else 0
+        a_con[i] = con_idx[(ct, ex)]; a_dia[i] = dia; a_n[i] = k; a_map[i] = mp
         a_com[i] = com_idx[cod][cm] if cm is not None else 0
     ordem = np.lexsort((a_dia, a_mun))  # ordena por município, depois dia
     colunas = [("mun", a_mun), ("contrato", a_con), ("dia", a_dia), ("com", a_com), ("n", a_n),
@@ -169,7 +174,9 @@ def main() -> None:
         "data_referencia": "DT_FIM_CONSTR (data de conclusão da construção); se nula, DT_INICIO_CONSTR",
         "dia0": DIA0.isoformat(),
         "total": int(a_n.sum()),
-        "total_no_mapa": int(a_n[a_map == 1].sum()),
+        "total_no_mapa": int(a_n[a_map >= 1].sum()),
+        "total_ocultavel_fora_municipio": int(a_n[a_map == 2].sum()),
+        "tolerancia_divisa_m": TOL,
         "cubo": {"arquivo": "cubo.bin.gz", "linhas": n,
                  "colunas": [[nome, arr.dtype.str.lstrip("<|")] for nome, arr in colunas]},
         "ufs": [{"cod": c, "sigla": s, "nome": UF_NOME.get(c, (s, s))[1], "n": k, "municipios": nm,
@@ -198,6 +205,7 @@ def main() -> None:
     (SAIDA / "cubo.bin.gz").write_bytes(gzip.compress(binario, 9))
     print(json.dumps({
         "linhas_cubo": n, "total": resumo["total"], "total_no_mapa": resumo["total_no_mapa"],
+        "total_ocultavel_fora_municipio": resumo["total_ocultavel_fora_municipio"],
         "municipios": len(municipios), "comunidades": sum(len(v) for v in comunidades.values()),
         "modelos": len(modelos), "parceiras": len(parceiras), "contratos": len(contratos),
         "bytes_resumo_json": (SAIDA / "resumo.json").stat().st_size,
