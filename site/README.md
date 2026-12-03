@@ -65,7 +65,7 @@ Tudo fica em **`config.js`**:
   - A cor fica em `corArea`, no `config.js`.
 - **Mapa de calor:** é a alternativa à área (caixa separada); também exige comunidade selecionada.
 
-Em zoom afastado, o arquivo de tiles traz só uma amostra dos pontos, para limitar o tamanho de cada tile. Todos os pontos estão presentes no zoom 14 em diante.
+**Escala:** abaixo do zoom 9, o mapa mostra a **densidade** de todas as tecnologias, pré-agregada pelo `pipeline/07_gerar_densidade.py` e desenhada como mapa de calor. A partir do zoom 9, mostra **cada tecnologia** (os tiles de pontos estão completos a partir do z10), com transição suave. A densidade respeita UF, modelo, ano e o seletor de pontos fora do município. Com outros filtros (município, comunidade, parceria/contrato, mês/intervalo), o mapa mostra os pontos em todos os zooms.
 
 ## Teste automático
 

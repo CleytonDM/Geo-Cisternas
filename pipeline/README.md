@@ -121,3 +121,39 @@ Gera `site/data/comunidades/{CO_IBGE}.geojson`, um arquivo por município que o 
    Um ponto vira um círculo de 250 m; dois pontos viram a linha entre eles com *buffer*.
 6. **Propriedades de cada área:** `comunidade`, `chave`, `n_total`, `n_na_area`, `n_descartados`, `n_sem_coord_ou_problema`, `area_km2`, `eps_m`, `ids_descartados` e `descartados` (posição original dos pontos descartados, sem arredondamento, para destacá-los).
 7. **Verificação de privacidade** no fim: nenhum valor com formato de CPF válido e nenhum nome de coluna pessoal (`exit 1` se houver).
+
+### 07 — Densidade pré-agregada para zoom baixo/médio (`07_gerar_densidade.py`)
+
+```powershell
+.venv\Scripts\python pipeline_gerar_densidade.py
+```
+
+**Por que existe.** Os tiles de pontos do 03 só têm **todos** os pontos a partir do zoom 10. Nos zooms baixos, o GDAL descarta pontos para limitar o tamanho de cada tile:
+
+| Zoom | Pontos guardados nos tiles |
+|---|---|
+| z3 | 6 % |
+| z5 | 10 % |
+| z6 | 19 % |
+| z7 | 34 % |
+| z8 | 72 % |
+| z9 | 99,5 % |
+| z10+ | 100 % |
+
+Na visão regional, isso deixava a densidade enganosa e fazia o desenho mudar bruscamente entre um zoom e outro.
+
+**O que gera.** Uma grade regular em Web Mercator com a contagem de **todas** as tecnologias com coordenada, em três faixas:
+
+| Arquivo | Célula | Zooms | Tamanho |
+|---|---|---|---|
+| `densidade_z5.pmtiles` | ~19,6 km | 0–5 | 3,0 MB |
+| `densidade_z7.pmtiles` | ~4,9 km | 6–7 | 2,6 MB |
+| `densidade_z8.pmtiles` | ~2,4 km | 8–9 | 4,3 MB |
+
+- Cada célula vem quebrada por UF, modelo, ano e VIS (o seletor "ocultar fora do município").
+- O script confere que a soma de N em cada zoom é igual ao total de pontos (1.210.340).
+- Só publica centros de células e contagens; nenhuma coordenada individual.
+
+**Como o site usa.** Abaixo do zoom 9, o site mostra a densidade como mapa de calor. A partir do zoom 9 mostra cada tecnologia, com transição suave. A densidade respeita UF, modelo, ano e o seletor. Com filtro de município, comunidade, parceria/contrato ou mês/intervalo, o site volta a mostrar os pontos em todos os zooms.
+
+**As "fileiras pontilhadas"** vistas no MA/PI **não estão no dado**: as coordenadas da região não formam grade. Vinham da exibição e somem com a densidade.
