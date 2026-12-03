@@ -220,7 +220,7 @@ def main() -> None:
 
         # 5. Clique num ponto -> ficha
         xy = page.evaluate("""(() => { const m = window.__mapa;
-            const fs = m.queryRenderedFeatures({layers:['pontos']});
+            const fs = m.queryRenderedFeatures({layers:['pontos','pontos-amostra']});
             const c = m.getCanvas().getBoundingClientRect();
             for (const f of fs) { const p = m.project(f.geometry.coordinates);
               if (p.x > 420 && p.x < c.width - 380 && p.y > 80 && p.y < c.height - 120) return [p.x, p.y]; }
@@ -253,7 +253,7 @@ def main() -> None:
         # aproxima na UF dos pontos do contrato: em zoom nacional os tiles trazem só uma amostra
         page.evaluate(f"(() => {{ const u = window.__app.resumo.ufs.find(x => x.sigla === '{uf_ct}'); window.__mapa.fitBounds(u.bbox, {{duration: 0}}); }})()")
         esperar_mapa(page)
-        props = page.evaluate("window.__mapa.queryRenderedFeatures({layers:['pontos']}).map(f => [f.properties.CONTRATO, f.properties.SG_ENTIDADE_EXECUTORA])")
+        props = page.evaluate("window.__mapa.queryRenderedFeatures({layers:['pontos','pontos-amostra']}).map(f => [f.properties.CONTRATO, f.properties.SG_ENTIDADE_EXECUTORA])")
         ok("mapa filtra por contrato", len(props) > 0 and all(c == ct and x == exe for c, x in props),
            f"{len(props)} pontos renderizados")
 
@@ -297,6 +297,31 @@ def main() -> None:
         page.uncheck("#f-area")
         page.wait_for_timeout(300)
         ok("desligar área", page.evaluate("window.__mapa.querySourceFeatures('area').length") == 0)
+        # Regressão: com município selecionado (modo amostra em zoom baixo), aproximar não pode reaproveitar
+        # tiles de zoom baixo (precisão reduzida, grade de ~1,2 km). Mede posições distintas logo após o salto.
+        page.click("#btn-limpar") if not page.is_disabled("#btn-limpar") else None
+        page.evaluate("window.__app.selecionarMunicipio(window.__app.munPorCod['2805505'])")
+        page.wait_for_timeout(1200)
+        page.evaluate("window.__mapa.jumpTo({center: [-38.0, -10.73], zoom: 8.5})")
+        esperar_mapa(page)
+        # rede lenta: os tiles do z13 demoram e o mapa mostra provisoriamente o que já tem
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Network.enable")
+        cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 4000, "downloadThroughput": 50000, "uploadThroughput": 50000})
+        page.evaluate("window.__mapa.jumpTo({center: [-38.05, -10.72], zoom: 13})")
+        page.wait_for_timeout(1500)
+        amostras = []
+        for _ in range(3):
+            amostras.append(page.evaluate("""(() => { const fs = window.__mapa.queryRenderedFeatures({layers: ['pontos', 'pontos-amostra'].filter(l => window.__mapa.getLayer(l))});
+                const pos = new Set(fs.map(f => f.geometry.coordinates.map(v => v.toFixed(4)).join(',')));
+                return [fs.length, pos.size]; })()"""))
+            page.wait_for_timeout(250)
+        cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1})
+        grade = [a for a in amostras if a[0] >= 10 and a[1] < 0.6 * a[0]]
+        ok("sem grade geométrica ao aproximar com rede lenta (Poço Verde-SE, z8,5 → z13)", not grade, f"(pontos, posições distintas)={amostras}")
+        page.click("#btn-limpar")
+        esperar_mapa(page)
+
         # Layout: mapa e painel ocupam 100% da altura, topo do painel visível, página não rola
         JS_LAYOUT = """(() => { const H = innerHeight, c = window.__mapa.getCanvas().getBoundingClientRect(),
             p = document.getElementById('painel').getBoundingClientRect(),

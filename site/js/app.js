@@ -182,6 +182,10 @@
       map.setFilter(CAMADA_PONTOS, f);
       map.setFilter("calor", f);
       map.setPaintProperty(CAMADA_PONTOS, "circle-color", exprCor());
+      if (map.getLayer("pontos-amostra")) {
+        map.setFilter("pontos-amostra", f);
+        map.setPaintProperty("pontos-amostra", "circle-color", exprCor());
+      }
       const calor = st.calor && st.mun && st.com;
       map.setLayoutProperty("calor", "visibility", calor ? "visible" : "none");
       aplicarEscala();
@@ -287,7 +291,7 @@
       map.setFilter(id, filtroBaixo());
       map.setPaintProperty(id, "circle-color", corBaixo());
     }
-    map.setLayerZoomRange(CAMADA_PONTOS, baixo ? C.zoomCompleto : 0, 24);
+    if (map.getLayer("pontos-amostra")) map.setLayoutProperty("pontos-amostra", "visibility", baixo ? "none" : "visible");
   }
 
   // ------------------------------------------------------------------ cores e legenda
@@ -316,6 +320,7 @@
         inp.addEventListener("input", () => {
           coresModelo[m.cod] = inp.value;
           map.setPaintProperty(CAMADA_PONTOS, "circle-color", exprCor());
+          if (map.getLayer("pontos-amostra")) map.setPaintProperty("pontos-amostra", "circle-color", exprCor());
           const bola = document.querySelector(`.lista-check [data-cod="${CSS.escape(m.cod)}"] .bola`);
           if (bola) bola.style.background = inp.value;
         });
@@ -817,9 +822,15 @@
       map.addLayer({ id: "area-sombra", type: "line", source: "area", paint: { "line-color": "#000", "line-opacity": 0.45, "line-width": 5 } });
       map.addLayer({ id: "area-linha", type: "line", source: "area", paint: { "line-color": C.corArea, "line-width": 2.5 } });
 
-      map.addSource("cisternas", { type: "vector", url: "pmtiles://" + new URL(C.tiles, location.href).href, attribution: C.atribuicaoDados });
+      // O mesmo arquivo de tiles em DUAS fontes: "cisternas" só é usada do zoom 9 em diante (tiles com precisão
+      // total) e "cisternas-amostra" só abaixo do zoom 9. Nos zooms baixos o GDAL reduz a precisão das
+      // coordenadas dos tiles densos (grade de ~1,2 km no z8); com fontes separadas esses tiles nunca são
+      // reaproveitados (ampliados) como "tile pai" ao aproximar, o que desenhava os pontos numa grade.
+      const urlPontos = "pmtiles://" + new URL(C.tiles, location.href).href;
+      map.addSource("cisternas", { type: "vector", url: urlPontos, attribution: C.atribuicaoDados });
+      map.addSource("cisternas-amostra", { type: "vector", url: urlPontos });
       map.addLayer({
-        id: "calor", type: "heatmap", source: "cisternas", "source-layer": C.camada,
+        id: "calor", type: "heatmap", source: "cisternas", "source-layer": C.camada, minzoom: C.zoomCompleto,
         layout: { visibility: "none" },
         paint: {
           "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 8, 12, 12, 22, 16, 45],
@@ -842,8 +853,15 @@
           map.on("mouseleave", id, () => { map.getCanvas().style.cursor = ""; });
         }
       }
+      // Amostra dos tiles completos em zoom baixo: só usada quando há filtros que os pontos de zoom baixo
+      // (desbaste por pixel) não conhecem (município, parceria/contrato, mês/intervalo, cor por qualidade).
       map.addLayer({
-        id: CAMADA_PONTOS, type: "circle", source: "cisternas", "source-layer": C.camada,
+        id: "pontos-amostra", type: "circle", source: "cisternas-amostra", "source-layer": C.camada,
+        maxzoom: C.zoomCompleto, layout: { visibility: "none" },
+        paint: { "circle-color": C.corPadrao, "circle-radius": RAIO, "circle-opacity": OPAC, "circle-stroke-width": 0 },
+      });
+      map.addLayer({
+        id: CAMADA_PONTOS, type: "circle", source: "cisternas", "source-layer": C.camada, minzoom: C.zoomCompleto,
         paint: {
           "circle-color": C.corPadrao,
           "circle-radius": RAIO,
@@ -863,7 +881,7 @@
         },
       });
       map.addLayer({
-        id: "selecao", type: "circle", source: "cisternas", "source-layer": C.camada,
+        id: "selecao", type: "circle", source: "cisternas", "source-layer": C.camada, minzoom: C.zoomCompleto,
         filter: ["==", ["get", "ID_TEC_SOC_CONSTRUIDA"], -1],
         paint: { "circle-radius": 11, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 },
       });
@@ -873,7 +891,7 @@
       map.on("click", (e) => {
         const r = 5;
         const caixa = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
-        const fs = map.queryRenderedFeatures(caixa, { layers: [CAMADA_PONTOS] });
+        const fs = map.queryRenderedFeatures(caixa, { layers: [CAMADA_PONTOS, "pontos-amostra"] });
         if (!fs.length) {
           const baixos = camadasBaixo().filter((id) => map.getLayer(id));
           const fb = baixos.length ? map.queryRenderedFeatures(caixa, { layers: baixos }) : [];
