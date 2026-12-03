@@ -16,6 +16,10 @@ window.CONFIG = {
   cubo: `${BASE}/data/cubo.bin.gz`,
   // Áreas estimadas das comunidades, um GeoJSON por município (pipeline/05_gerar_areas_comunidades.py).
   areas: `${BASE}/data/comunidades`,
+  // Pontos de zoom baixo/médio com desbaste por pixel (pipeline/07_gerar_pontos_zoom_baixo.py):
+  // um arquivo por zoom (0 a 8); a partir de "zoomCompleto" o mapa usa os tiles completos acima.
+  pontosBaixo: { url: `${BASE}/tiles/pontos_baixo_z{z}.pmtiles`, zmax: 8 },
+  zoomCompleto: 9,
   // Atribuição dos dados dos pontos (aparece no canto do mapa).
   atribuicaoDados: 'Tecnologias: <a href="https://www.gov.br/mds/" target="_blank" rel="noopener">Programa Cisternas / MDS</a> · ' +
     'Malha municipal: <a href="https://www.ibge.gov.br/" target="_blank" rel="noopener">IBGE 2025</a>',

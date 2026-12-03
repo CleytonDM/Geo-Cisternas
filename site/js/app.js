@@ -184,6 +184,7 @@
       map.setPaintProperty(CAMADA_PONTOS, "circle-color", exprCor());
       const calor = st.calor && st.mun && st.com;
       map.setLayoutProperty("calor", "visibility", calor ? "visible" : "none");
+      aplicarEscala();
     }
     if (cubo) {
       const { total, noMapa, ocultos } = contar();
@@ -246,6 +247,47 @@
     $("res-parceria").textContent = [st.parceira, st.contrato != null ? "1 contrato" : ""].filter(Boolean).join(" · ");
     $("res-exibicao").textContent = st.ocultarFora ? "" : "mostrando fora do município";
     $("res-cores").textContent = st.cor === "modelo" ? "por modelo" : st.cor === "qualidade" ? "por qualidade" : "";
+  }
+
+  // ------------------------------------------------------------------ pontos por escala
+  // Raio e opacidade pelo zoom: pontos pequenos e um pouco transparentes em zoom baixo, para que a
+  // sobreposição mostre a concentração; contorno fino escuro só em zoom alto.
+  const RAIO = ["interpolate", ["linear"], ["zoom"], 3, 1, 6, 1.5, 10, 3, 14, 5, 18, 8];
+  const OPAC = ["interpolate", ["linear"], ["zoom"], 3, 0.6, 7, 0.75, 10, 0.92];
+  const CONTORNO = ["interpolate", ["linear"], ["zoom"], 9, 0, 11, 0.6, 14, 1, 16, 1.2];
+  const camadasBaixo = () => (C.pontosBaixo ? [...Array(C.pontosBaixo.zmax + 1).keys()].map((z) => `pb-z${z}`) : []);
+
+  // Os pontos de zoom baixo só conhecem UF, modelo, ano e o seletor. Com outros filtros (ou cor
+  // por qualidade), o mapa usa os tiles completos em todos os zooms (amostrados em zoom baixo).
+  function baixoAplicavel() {
+    return !!C.pontosBaixo && !st.mun && !st.com && !st.parceira && st.contrato == null
+      && (st.tempo === "todos" || st.tempo === "ano") && st.cor !== "qualidade";
+  }
+  function filtroBaixo() {
+    const f = ["all"];
+    if (st.uf) f.push(["==", ["get", "UF"], st.uf]);
+    if (st.modelos.size < resumo.modelos.length) f.push(["in", ["get", "MOD"], ["literal", [...st.modelos]]]);
+    if (st.tempo === "ano" && st.ano) f.push(["==", ["get", "ANO"], Number(st.ano)]);
+    if (st.ocultarFora) f.push(["==", ["get", "VIS"], 1]);
+    return f;
+  }
+  function corBaixo() {
+    if (st.cor !== "modelo") return C.corPadrao;
+    const m = ["match", ["get", "MOD"]];
+    resumo.modelos.forEach((x) => m.push(x.cod, coresModelo[x.cod]));
+    m.push("#cccccc");
+    return m;
+  }
+  function aplicarEscala() {
+    if (!map.getLayer(CAMADA_PONTOS)) return;
+    const baixo = baixoAplicavel();
+    for (const id of camadasBaixo()) {
+      if (!map.getLayer(id)) continue;
+      map.setLayoutProperty(id, "visibility", baixo ? "visible" : "none");
+      map.setFilter(id, filtroBaixo());
+      map.setPaintProperty(id, "circle-color", corBaixo());
+    }
+    map.setLayerZoomRange(CAMADA_PONTOS, baixo ? C.zoomCompleto : 0, 24);
   }
 
   // ------------------------------------------------------------------ cores e legenda
@@ -785,14 +827,29 @@
           "heatmap-opacity": 0.85,
         },
       });
+      // Pontos de zoom baixo (um arquivo por zoom, desbaste por pixel); cada camada só no seu zoom.
+      if (C.pontosBaixo) {
+        for (let z = 0; z <= C.pontosBaixo.zmax; z++) {
+          const id = `pb-z${z}`;
+          map.addSource(id, { type: "vector", url: "pmtiles://" + new URL(C.pontosBaixo.url.replace("{z}", z), location.href).href,
+                              attribution: C.atribuicaoDados });
+          map.addLayer({
+            id, type: "circle", source: id, "source-layer": "pontos",
+            minzoom: z === 0 ? 0 : z, maxzoom: z === C.pontosBaixo.zmax ? C.zoomCompleto : z + 1,
+            paint: { "circle-color": C.corPadrao, "circle-radius": RAIO, "circle-opacity": OPAC, "circle-stroke-width": 0 },
+          });
+          map.on("mouseenter", id, () => { map.getCanvas().style.cursor = "zoom-in"; });
+          map.on("mouseleave", id, () => { map.getCanvas().style.cursor = ""; });
+        }
+      }
       map.addLayer({
         id: CAMADA_PONTOS, type: "circle", source: "cisternas", "source-layer": C.camada,
         paint: {
           "circle-color": C.corPadrao,
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 1.2, 6, 1.7, 9, 2.6, 12, 4, 15, 6.5, 18, 9],
-          "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 8, 0, 11, 0.8, 15, 1.2],
+          "circle-radius": RAIO,
+          "circle-stroke-width": CONTORNO,
           "circle-stroke-color": "rgba(0,0,0,0.6)",
-          "circle-opacity": 0.92,
+          "circle-opacity": OPAC,
         },
       });
       // Pontos descartados da área: desenhados na posição ORIGINAL (mesma coordenada da base).
@@ -815,8 +872,14 @@
       map.on("mouseleave", CAMADA_PONTOS, () => { map.getCanvas().style.cursor = ""; });
       map.on("click", (e) => {
         const r = 5;
-        const fs = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: [CAMADA_PONTOS] });
-        if (!fs.length) { fecharFicha(); return; }
+        const caixa = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
+        const fs = map.queryRenderedFeatures(caixa, { layers: [CAMADA_PONTOS] });
+        if (!fs.length) {
+          const baixos = camadasBaixo().filter((id) => map.getLayer(id));
+          const fb = baixos.length ? map.queryRenderedFeatures(caixa, { layers: baixos }) : [];
+          if (fb.length) { map.easeTo({ center: fb[0].geometry.coordinates, zoom: Math.max(C.zoomCompleto + 1, map.getZoom() + 3) }); return; }
+          fecharFicha(); return;
+        }
         const vistos = new Set();
         abrirFicha(fs.filter((f) => !vistos.has(f.properties.ID_TEC_SOC_CONSTRUIDA) && vistos.add(f.properties.ID_TEC_SOC_CONSTRUIDA)));
       });
