@@ -105,8 +105,11 @@ def main() -> None:
         esperar_mapa(page)
 
         # 1. Carga inicial
-        n_pts = page.evaluate("window.__mapa.queryRenderedFeatures({layers:['pontos']}).length")
-        ok("carga inicial com pontos", n_pts > 1000, f"{n_pts} pontos renderizados")
+        # zoom baixo: pontos com desbaste por pixel (camadas pb-z*) + camada principal a partir do z9
+        JS_PB = ("(() => { const ls = [...Array(9).keys()].map(z => 'pb-z' + z).filter(l => window.__mapa.getLayer(l)"
+                 " && window.__mapa.getLayoutProperty(l, 'visibility') !== 'none'); return ls; })()")
+        n_pb = page.evaluate(f"(() => {{ const ls = {JS_PB}; return ls.length ? window.__mapa.queryRenderedFeatures({{layers: ls}}).length : 0; }})()")
+        ok("carga inicial com pontos (desbaste por pixel em zoom baixo)", n_pb > 1000, f"{n_pb} pontos renderizados")
         ok("totalizador sem filtro", total_tela(page) == esperado("true"), f"tela={total_tela(page)}")
         if args.capturas:
             page.screenshot(path=str(capt / "01_inicial.png"))
@@ -143,6 +146,7 @@ def main() -> None:
         nums = [num(x) for x in _re.findall(r"[\d.]+", det)]
         RUINS = "['fora_do_municipio','fora_brasil_lat_eh_lon','fora_brasil_duas_latitudes','fora_brasil_outros','magnitude_impossivel','invertida','lat_igual_lon']"
         ruins_vis = page.evaluate(f"window.__mapa.queryRenderedFeatures({{layers:['pontos']}}).filter(f => {RUINS}.includes(f.properties.QUALIDADE_COORD)).length")
+        ruins_vis += page.evaluate(f"(() => {{ const ls = {JS_PB}; return ls.length ? window.__mapa.queryRenderedFeatures({{layers: ls}}).filter(f => f.properties.VIS === 0).length : 0; }})()")
         ok("seletor 'ocultar fora do município' ligado por padrão",
            page.is_checked("#f-ocultar-fora") and nums == [e_vis, e_ocu, e_sem] and ruins_vis == 0,
            f"tela={nums} parquet={[e_vis, e_ocu, e_sem]} pontos ruins visíveis={ruins_vis}")
@@ -150,10 +154,26 @@ def main() -> None:
         esperar_mapa(page)
         det2 = [num(x) for x in _re.findall(r"[\d.]+", page.inner_text("#total-det"))]
         ruins_vis2 = page.evaluate(f"window.__mapa.queryRenderedFeatures({{layers:['pontos']}}).filter(f => {RUINS}.includes(f.properties.QUALIDADE_COORD)).length")
+        ruins_vis2 += page.evaluate(f"(() => {{ const ls = {JS_PB}; return ls.length ? window.__mapa.queryRenderedFeatures({{layers: ls}}).filter(f => f.properties.VIS === 0).length : 0; }})()")
         ok("desligar o seletor mostra os pontos fora do município",
            not page.is_checked("#f-ocultar-fora") and det2 == [e_vis + e_ocu, e_sem] and ruins_vis2 > 0,
            f"tela={det2} parquet={[e_vis + e_ocu, e_sem]} pontos fora visíveis={ruins_vis2}")
         page.click("label.switch")
+        esperar_mapa(page)
+
+        # 1d. Escala: desbaste por pixel até z8, tiles completos a partir de z9; totalizador inalterado
+        tot_antes = page.inner_text("#total-det")
+        esc = {}
+        for z in (5, 7, 10):
+            page.evaluate(f"window.__mapa.jumpTo({{center: [-39.6, -4.6], zoom: {z}}})")
+            page.wait_for_timeout(400)
+            esperar_mapa(page)
+            pb = page.evaluate(f"(() => {{ const ls = {JS_PB}; return ls.length ? window.__mapa.queryRenderedFeatures({{layers: ls}}).length : 0; }})()")
+            esc[z] = (pb, page.evaluate("window.__mapa.queryRenderedFeatures({layers:['pontos']}).length"))
+        ok("escala: pontos por pixel em z5/z7, tiles completos em z10, totalizador inalterado",
+           esc[5][0] > 0 and esc[5][1] == 0 and esc[7][0] > 0 and esc[7][1] == 0 and esc[10][1] > 0 and esc[10][0] == 0
+           and page.inner_text("#total-det") == tot_antes, f"(por pixel, completos) por zoom={esc}")
+        page.evaluate("window.__mapa.jumpTo({center: [-48, -14], zoom: 3.3})")
         esperar_mapa(page)
 
         # 2. Satélite -> mapa -> satélite

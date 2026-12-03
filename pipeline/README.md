@@ -121,3 +121,37 @@ Gera `site/data/comunidades/{CO_IBGE}.geojson`, um arquivo por município que o 
    Um ponto vira um círculo de 250 m; dois pontos viram a linha entre eles com *buffer*.
 6. **Propriedades de cada área:** `comunidade`, `chave`, `n_total`, `n_na_area`, `n_descartados`, `n_sem_coord_ou_problema`, `area_km2`, `eps_m`, `ids_descartados` e `descartados` (posição original dos pontos descartados, sem arredondamento, para destacá-los).
 7. **Verificação de privacidade** no fim: nenhum valor com formato de CPF válido e nenhum nome de coluna pessoal (`exit 1` se houver).
+
+### 07 — Pontos de zoom baixo com desbaste por pixel (`07_gerar_pontos_zoom_baixo.py`)
+
+```powershell
+.venv\Scripts\python pipeline\07_gerar_pontos_zoom_baixo.py
+```
+
+**Por que existe.** Os tiles do 03 só têm **todos** os pontos a partir do zoom 9/10. Nos zooms baixos, o GDAL descarta pontos para limitar o tamanho de cada tile, e descarta mais nas áreas densas:
+
+| Zoom | Pontos guardados nos tiles |
+|---|---|
+| z3 | 6 % |
+| z5 | 10 % |
+| z7 | 34 % |
+| z8 | 72 % |
+
+Isso deixava a densidade visual enganosa.
+
+**O que gera.** Para cada zoom de 0 a 8, guarda **um ponto real por pixel** (tile de 256 px) para cada combinação de UF, modelo, ano e "visível pelo seletor". Os pontos ficam na posição original: nenhum é movido nem criado. Os arquivos têm só os atributos ID, UF, MOD, ANO e VIS.
+
+| Zoom | Pontos | Tamanho |
+|---|---|---|
+| z0 | 14.853 | 0,2 MB |
+| z3 | 78.424 | 1,0 MB |
+| z5 | 212.473 | 2,6 MB |
+| z7 | 467.823 | 6,1 MB |
+| z8 | 606.795 | 7,9 MB |
+
+No total, são cerca de 25 MB, e o maior tile tem cerca de 1,5 MB.
+
+**Alternativas avaliadas (dez/2026).**
+- GDAL sem descarte: um único tile chegava a 20–28 MB nos zooms 3 e 5, o que é inviável para web.
+- Mapa de calor de densidade: o usuário rejeitou.
+- tippecanoe: indisponível sem instalar software.

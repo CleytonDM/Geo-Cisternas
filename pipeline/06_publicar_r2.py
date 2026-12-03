@@ -3,6 +3,7 @@ r"""
 
 O que é enviado (chaves no bucket = caminhos relativos a site/):
     tiles/cisternas.pmtiles
+    tiles/pontos_baixo_z0..z8.pmtiles  (pontos de zoom baixo, desbaste por pixel)
     data/resumo.json
     data/cubo.bin.gz
     data/comunidades/*.geojson  (+ _resumo.json)
@@ -55,6 +56,7 @@ def carregar_env() -> dict:
 
 def arquivos() -> list[Path]:
     lista = [SITE / "tiles" / "cisternas.pmtiles", SITE / "data" / "resumo.json", SITE / "data" / "cubo.bin.gz"]
+    lista += sorted((SITE / "tiles").glob("pontos_baixo_z*.pmtiles"))
     lista += sorted((SITE / "data" / "comunidades").glob("*.geojson"))
     lista += [SITE / "data" / "comunidades" / "_resumo.json"]
     faltando = [str(p.relative_to(RAIZ)) for p in lista if not p.exists()]
