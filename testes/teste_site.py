@@ -105,13 +105,8 @@ def main() -> None:
         esperar_mapa(page)
 
         # 1. Carga inicial
-        # Visão inicial (zoom baixo): densidade pré-agregada com TODAS as tecnologias no mapa; pontos só de perto.
-        JS_DENS = ("window.__mapa.queryRenderedFeatures({layers:['dens-z5','dens-z7','dens-z8']"
-                   ".filter(l => window.__mapa.getLayer(l))}).reduce((a, f) => a + f.properties.N, 0)")
-        soma_dens = page.evaluate(JS_DENS)
         n_pts = page.evaluate("window.__mapa.queryRenderedFeatures({layers:['pontos']}).length")
-        ok("carga inicial: densidade de todas as tecnologias (zoom baixo)", soma_dens > 1_000_000 and n_pts == 0,
-           f"soma da densidade na tela={soma_dens}, pontos individuais={n_pts}")
+        ok("carga inicial com pontos", n_pts > 1000, f"{n_pts} pontos renderizados")
         ok("totalizador sem filtro", total_tela(page) == esperado("true"), f"tela={total_tela(page)}")
         if args.capturas:
             page.screenshot(path=str(capt / "01_inicial.png"))
@@ -147,35 +142,18 @@ def main() -> None:
         det = page.inner_text("#total-det")
         nums = [num(x) for x in _re.findall(r"[\d.]+", det)]
         RUINS = "['fora_do_municipio','fora_brasil_lat_eh_lon','fora_brasil_duas_latitudes','fora_brasil_outros','magnitude_impossivel','invertida','lat_igual_lon']"
-        ruins_vis = page.evaluate("window.__mapa.queryRenderedFeatures({layers:['dens-z5','dens-z7','dens-z8'].filter(l => window.__mapa.getLayer(l))}).filter(f => f.properties.VIS === 0).length")
-        dens_on = page.evaluate(JS_DENS)
+        ruins_vis = page.evaluate(f"window.__mapa.queryRenderedFeatures({{layers:['pontos']}}).filter(f => {RUINS}.includes(f.properties.QUALIDADE_COORD)).length")
         ok("seletor 'ocultar fora do município' ligado por padrão",
            page.is_checked("#f-ocultar-fora") and nums == [e_vis, e_ocu, e_sem] and ruins_vis == 0,
            f"tela={nums} parquet={[e_vis, e_ocu, e_sem]} pontos ruins visíveis={ruins_vis}")
         page.click("label.switch")
         esperar_mapa(page)
         det2 = [num(x) for x in _re.findall(r"[\d.]+", page.inner_text("#total-det"))]
-        ruins_vis2 = page.evaluate("window.__mapa.queryRenderedFeatures({layers:['dens-z5','dens-z7','dens-z8'].filter(l => window.__mapa.getLayer(l))}).filter(f => f.properties.VIS === 0).length")
-        dens_off = page.evaluate(JS_DENS)
-        ok("desligar o seletor mostra os pontos fora do município (também na densidade)",
-           not page.is_checked("#f-ocultar-fora") and det2 == [e_vis + e_ocu, e_sem] and ruins_vis2 > 0 and dens_off > dens_on,
-           f"tela={det2} parquet={[e_vis + e_ocu, e_sem]} células ocultáveis visíveis={ruins_vis2} densidade {dens_on}->{dens_off}")
+        ruins_vis2 = page.evaluate(f"window.__mapa.queryRenderedFeatures({{layers:['pontos']}}).filter(f => {RUINS}.includes(f.properties.QUALIDADE_COORD)).length")
+        ok("desligar o seletor mostra os pontos fora do município",
+           not page.is_checked("#f-ocultar-fora") and det2 == [e_vis + e_ocu, e_sem] and ruins_vis2 > 0,
+           f"tela={det2} parquet={[e_vis + e_ocu, e_sem]} pontos fora visíveis={ruins_vis2}")
         page.click("label.switch")
-        esperar_mapa(page)
-
-        # 1d. Exibição por escala: densidade até ~z9, pontos (todos) a partir de z9; totalizador inalterado
-        tot_antes = page.inner_text("#total-det")
-        res_escala = {}
-        for z in (5, 7, 12):
-            page.evaluate(f"window.__mapa.jumpTo({{center: [-39.6, -4.6], zoom: {z}}})")
-            page.wait_for_timeout(400)
-            esperar_mapa(page)
-            res_escala[z] = (page.evaluate(JS_DENS), page.evaluate("window.__mapa.queryRenderedFeatures({layers:['pontos']}).length"))
-        ok("escala: densidade em z5/z7, pontos em z12, totalizador inalterado",
-           res_escala[5][0] > 0 and res_escala[5][1] == 0 and res_escala[7][0] > 0 and res_escala[7][1] == 0
-           and res_escala[12][1] > 0 and res_escala[12][0] == 0 and page.inner_text("#total-det") == tot_antes,
-           f"(densidade, pontos) por zoom={res_escala}")
-        page.evaluate("window.__mapa.jumpTo({center: [-48, -14], zoom: 3.3})")
         esperar_mapa(page)
 
         # 2. Satélite -> mapa -> satélite

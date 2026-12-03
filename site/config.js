@@ -16,14 +16,6 @@ window.CONFIG = {
   cubo: `${BASE}/data/cubo.bin.gz`,
   // Áreas estimadas das comunidades, um GeoJSON por município (pipeline/05_gerar_areas_comunidades.py).
   areas: `${BASE}/data/comunidades`,
-  // Densidade pré-agregada (pipeline/07_gerar_densidade.py) para zoom baixo/médio. "k" normaliza o peso
-  // do mapa de calor (≈ percentil 95 da contagem por célula da faixa); "ate" = zoom em que a faixa sai.
-  densidade: [
-    { id: "dens-z5", url: `${BASE}/tiles/densidade_z5.pmtiles`, de: 0, ate: 6, zref: 5, k: 400 },
-    { id: "dens-z7", url: `${BASE}/tiles/densidade_z7.pmtiles`, de: 6, ate: 8, zref: 7, k: 80 },
-    { id: "dens-z8", url: `${BASE}/tiles/densidade_z8.pmtiles`, de: 8, ate: 10, zref: 8, k: 30, intensidade: 0.22 },
-  ],
-  zoomPontos: 9, // a partir deste zoom o mapa mostra cada tecnologia (os tiles têm todos os pontos a partir de z10)
   // Atribuição dos dados dos pontos (aparece no canto do mapa).
   atribuicaoDados: 'Tecnologias: <a href="https://www.gov.br/mds/" target="_blank" rel="noopener">Programa Cisternas / MDS</a> · ' +
     'Malha municipal: <a href="https://www.ibge.gov.br/" target="_blank" rel="noopener">IBGE 2025</a>',

@@ -184,7 +184,6 @@
       map.setPaintProperty(CAMADA_PONTOS, "circle-color", exprCor());
       const calor = st.calor && st.mun && st.com;
       map.setLayoutProperty("calor", "visibility", calor ? "visible" : "none");
-      aplicarEscala();
     }
     if (cubo) {
       const { total, noMapa, ocultos } = contar();
@@ -247,39 +246,6 @@
     $("res-parceria").textContent = [st.parceira, st.contrato != null ? "1 contrato" : ""].filter(Boolean).join(" · ");
     $("res-exibicao").textContent = st.ocultarFora ? "" : "mostrando fora do município";
     $("res-cores").textContent = st.cor === "modelo" ? "por modelo" : st.cor === "qualidade" ? "por qualidade" : "";
-  }
-
-  // ------------------------------------------------------------------ densidade x pontos por escala
-  // A densidade pré-agregada só conhece UF, modelo, ano e o seletor. Com outros filtros, o mapa volta
-  // a mostrar os pontos em todos os zooms.
-  function densidadeAplicavel() {
-    return !st.mun && !st.com && !st.parceira && st.contrato == null && (st.tempo === "todos" || st.tempo === "ano");
-  }
-  function filtroDensidade() {
-    const f = ["all"];
-    if (st.uf) f.push(["==", ["get", "UF"], st.uf]);
-    if (st.modelos.size < resumo.modelos.length) f.push(["in", ["get", "MOD"], ["literal", [...st.modelos]]]);
-    if (st.tempo === "ano" && st.ano) f.push(["==", ["get", "ANO"], Number(st.ano)]);
-    if (st.ocultarFora) f.push(["==", ["get", "VIS"], 1]);
-    return f;
-  }
-  function aplicarEscala() {
-    if (!map.getLayer(CAMADA_PONTOS) || !C.densidade) return;
-    const dens = densidadeAplicavel();
-    const zp = C.zoomPontos;
-    for (const d of C.densidade) {
-      if (!map.getLayer(d.id)) continue;
-      map.setLayoutProperty(d.id, "visibility", dens ? "visible" : "none");
-      map.setFilter(d.id, filtroDensidade());
-    }
-    // Com densidade: pontos só a partir de zp, com transição suave (zp → zp+0,6).
-    // Com densidade: pontos a partir de zp − 0,3 (tiles quase completos), surgindo até zp + 0,3.
-    map.setPaintProperty(CAMADA_PONTOS, "circle-opacity",
-      dens ? ["interpolate", ["linear"], ["zoom"], zp - 0.3, 0, zp + 0.3, 0.92] : 0.92);
-    map.setPaintProperty(CAMADA_PONTOS, "circle-stroke-opacity",
-      dens ? ["interpolate", ["linear"], ["zoom"], zp - 0.3, 0, zp + 0.3, 1] : 1);
-    map.setLayerZoomRange(CAMADA_PONTOS, dens ? zp - 0.3 : 0, 24);
-    $("aviso-densidade").hidden = dens;
   }
 
   // ------------------------------------------------------------------ cores e legenda
@@ -395,7 +361,7 @@
     if (!bbox) return;
     const b = Array.isArray(bbox[0]) ? bbox : [[bbox[0], bbox[1]], [bbox[2], bbox[3]]];
     vistaInicial = bbox === C.limitesIniciais;
-    map.fitBounds(b, { padding: margens(), maxZoom: 15, duration: instantaneo ? 0 : 900 }, { interno: true });
+    map.fitBounds(b, { padding: margens(), maxZoom: 15, duration: instantaneo ? 0 : 900 });
   }
   function reenquadrarInicial() { if (vistaInicial && map) enquadrar(C.limitesIniciais, true); }
 
@@ -810,29 +776,6 @@
       map.addLayer({ id: "area-linha", type: "line", source: "area", paint: { "line-color": C.corArea, "line-width": 2.5 } });
 
       map.addSource("cisternas", { type: "vector", url: "pmtiles://" + new URL(C.tiles, location.href).href, attribution: C.atribuicaoDados });
-      // Densidade pré-agregada (zoom baixo/médio): um mapa de calor por faixa de zoom.
-      for (const d of C.densidade || []) {
-        map.addSource(d.id, { type: "vector", url: "pmtiles://" + new URL(d.url, location.href).href });
-        const ultima = d.ate >= C.zoomPontos + 1;
-        const I = d.intensidade || 0.35;
-        map.addLayer({
-          id: d.id, type: "heatmap", source: d.id, "source-layer": "densidade", minzoom: d.de, maxzoom: d.ate,
-          paint: {
-            // peso mínimo para células com poucas tecnologias continuarem visíveis
-            "heatmap-weight": ["min", 3, ["+", 0.08, ["/", ["get", "N"], d.k]]],
-            // raio acompanha o tamanho da célula (4 px no zoom de referência)
-            // Raio acompanha o tamanho da célula (4 px no zoom de referência), com mínimo de 3 px; abaixo disso
-            // as células se acumulam por pixel (4x por nível de zoom), então a intensidade cai na mesma proporção.
-            "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], d.zref - 2, 2.5, d.zref + 4, 10 * 16],
-            "heatmap-intensity": ["interpolate", ["exponential", 4], ["zoom"], 0, I * Math.pow(4, 2 - d.zref), d.zref - 2, I, 24, I],
-            "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"],
-              0, "rgba(255,237,160,0)", 0.02, "rgba(255,237,160,0.55)", 0.2, "#ffd23f", 0.45, "#fd8d3c", 0.75, "#e31a1c", 1, "#800026"],
-            "heatmap-opacity": ultima
-              ? ["interpolate", ["linear"], ["zoom"], C.zoomPontos - 0.6, 0.85, C.zoomPontos + 0.3, 0]
-              : 0.85,
-          },
-        });
-      }
       map.addLayer({
         id: "calor", type: "heatmap", source: "cisternas", "source-layer": C.camada,
         layout: { visibility: "none" },
@@ -880,8 +823,7 @@
       aplicarBase();
       atualizar();
       reenquadrarInicial();
-      // Qualquer movimento que não seja o enquadramento do próprio app encerra a "vista inicial".
-      map.on("movestart", (e) => { if (!e.interno) vistaInicial = false; });
+      map.on("movestart", (e) => { if (e.originalEvent) vistaInicial = false; });
     });
     map.on("error", (e) => { if (e && e.error) console.warn("Mapa:", e.error.message || e.error); });
   }
