@@ -10,8 +10,11 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; overflow: hidden; color: var(--texto); }
-#mapa { position: absolute; inset: 0; }
+/* A página nunca rola: mapa e painel ficam presos à janela (position: fixed). Sem isso, o foco em
+   elementos fora da área visível rolava o documento e deixava uma faixa vazia embaixo. */
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; color: var(--texto); }
+body { position: fixed; inset: 0; }
+#mapa { position: fixed; inset: 0; }
 
 .cartao { background: var(--fundo); border-radius: 10px; box-shadow: var(--sombra); }
 button { font: inherit; cursor: pointer; }
@@ -41,8 +44,8 @@ body.painel-fechado #topo { left: 12px; }
 /* Painel lateral: topo fixo + corpo rolável (única barra de rolagem) + rodapé fixo */
 #painel {
   --pad: 22px;
-  position: absolute; top: 0; left: 0; bottom: 0; width: var(--largura-painel); z-index: 6;
-  background: var(--fundo); box-shadow: var(--sombra); display: flex; flex-direction: column;
+  position: fixed; top: 0; left: 0; bottom: 0; width: var(--largura-painel); z-index: 6;
+  background: var(--fundo); box-shadow: var(--sombra); display: flex; flex-direction: column; min-height: 0;
   transition: transform .2s;
 }
 body.painel-fechado #painel { transform: translateX(-105%); }
@@ -60,7 +63,7 @@ body.painel-fechado #painel { transform: translateX(-105%); }
 .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip button { background: none; border: 0; border-radius: 50%; width: 22px; height: 22px; line-height: 1; color: var(--sutil); padding: 0; }
 .chip button:hover { background: #d5e5f2; color: var(--texto); }
-.painel-corpo { flex: 1; overflow-y: auto; padding: 0 var(--pad) 12px; overscroll-behavior: contain; }
+.painel-corpo { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 var(--pad) 12px; overscroll-behavior: contain; }
 .painel-rodape { flex: none; padding: 10px var(--pad) 12px; border-top: 1px solid var(--linha); background: var(--fundo); }
 
 /* Seções recolhíveis: título na linha inteira, chevron à direita, ritmo vertical uniforme */
@@ -95,12 +98,12 @@ body.painel-fechado #painel { transform: translateX(-105%); }
 .duas .campo { margin-bottom: 0; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13.5px; margin: 6px 0; }
 .seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
-.seg label { font-size: 13px; border: 1px solid #c9d2d9; border-radius: 16px; padding: 5px 12px; cursor: pointer; }
-.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.seg label { position: relative; font-size: 13px; border: 1px solid #c9d2d9; border-radius: 16px; padding: 5px 12px; cursor: pointer; }
+.seg input { position: absolute; inset: 0; margin: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 .seg label:has(input:checked) { background: var(--destaque); color: #fff; border-color: var(--destaque); }
 .seg label:has(input:focus-visible) { outline: 2px solid var(--destaque); outline-offset: 2px; }
-.switch { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; margin: 2px 0 6px; }
-.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch { position: relative; display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; margin: 2px 0 6px; }
+.switch input { position: absolute; top: 0; left: 0; margin: 0; opacity: 0; width: 38px; height: 22px; }
 .switch .trilho { flex: none; width: 38px; height: 22px; border-radius: 11px; background: #b8c3cc; position: relative; transition: background .15s; }
 .switch .trilho::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s; }
 .switch input:checked + .trilho { background: var(--destaque); }

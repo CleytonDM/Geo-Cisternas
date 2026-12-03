@@ -277,6 +277,39 @@ def main() -> None:
         page.uncheck("#f-area")
         page.wait_for_timeout(300)
         ok("desligar área", page.evaluate("window.__mapa.querySourceFeatures('area').length") == 0)
+        # Layout: mapa e painel ocupam 100% da altura, topo do painel visível, página não rola
+        JS_LAYOUT = """(() => { const H = innerHeight, c = window.__mapa.getCanvas().getBoundingClientRect(),
+            p = document.getElementById('painel').getBoundingClientRect(),
+            l = document.getElementById('logo-barra').getBoundingClientRect(),
+            t = document.getElementById('total-num').getBoundingClientRect();
+            return {H, canvas: [Math.round(c.top), Math.round(c.bottom)], painel: [Math.round(p.top), Math.round(p.bottom)],
+                    logo: Math.round(l.top), total: Math.round(t.top), doc: document.documentElement.scrollHeight, scrollY}; })()"""
+        def layout_ok(r):
+            return (r["canvas"] == [0, r["H"]] and r["painel"] == [0, r["H"]] and 0 <= r["logo"] < 40
+                    and 0 < r["total"] < 200 and r["doc"] == r["H"] and r["scrollY"] == 0)
+        falhas_layout = []
+        for (w, h, dpr) in [(1920, 1080, 2), (2560, 1440, 1), (3840, 2160, 1), (1536, 864, 1.25), (2400, 1350, 0.8)]:
+            pl = nav.new_page(viewport={"width": w, "height": h}, device_scale_factor=dpr)
+            pl.goto(args.url, wait_until="load")
+            pl.wait_for_function("window.__app !== undefined && window.__mapa.loaded()", timeout=90000)
+            pl.wait_for_timeout(800)
+            # interações que antes rolavam a página: clicar em opções e focar o seletor
+            pl.click('label:has(input[name="cor"][value="modelo"])')
+            pl.focus("#f-ocultar-fora")
+            pl.keyboard.press("Tab")
+            pl.wait_for_timeout(300)
+            r = pl.evaluate(JS_LAYOUT)
+            if not layout_ok(r):
+                falhas_layout.append(f"{w}x{h}@{dpr}: {r}")
+            pl.set_viewport_size({"width": int(w * 0.6), "height": int(h * 0.7)}); pl.wait_for_timeout(600)
+            pl.set_viewport_size({"width": w, "height": h}); pl.wait_for_timeout(800)
+            r = pl.evaluate(JS_LAYOUT)
+            if not layout_ok(r):
+                falhas_layout.append(f"{w}x{h}@{dpr} após redimensionar: {r}")
+            pl.close()
+        ok("layout: mapa e painel com 100% da altura, topo visível, sem rolagem da página (5 resoluções + resize)",
+           not falhas_layout, "; ".join(falhas_layout)[:400])
+
         # Janela estreita (retrato): visão inicial continua no Brasil
         pg2 = nav.new_page(viewport={"width": 1074, "height": 2000})
         pg2.goto(args.url, wait_until="load")

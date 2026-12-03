@@ -749,6 +749,10 @@
       maxZoom: 19,
     });
     window.__mapa = map;
+    // Garante que o mapa acompanhe o tamanho do container (janela maximizada, zoom do navegador etc.).
+    if (window.ResizeObserver) new ResizeObserver(() => map.resize()).observe(map.getContainer());
+    // A página não deve rolar nunca (o painel tem rolagem própria).
+    window.addEventListener("scroll", () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); });
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
 
