@@ -49,13 +49,16 @@
   // ------------------------------------------------------------------ estado
   const st = {
     uf: null, mun: null, munIdx: -1, com: null, modelos: new Set(),
-    parceria: null, contrato: null, tempo: "todos", ano: null, mes: null, de: null, ate: null,
+    parceria: null, contrato: null, utTipo: null, ut: null, tempo: "todos", ano: null, mes: null, de: null, ate: null,
     cor: "unica", base: "satelite", calor: false, area: true, ocultarFora: true,
   };
   let resumo, cubo, map, coresModelo = {}, baseLayers = [], fichaLista = [], fichaPos = 0;
   let idxUf = {}, munPorCod = {}, munUfIdx;
   const cacheAreas = new Map();
   let areaAtual = null;
+  // Unidades territoriais especiais (carregadas à parte; o site funciona sem elas).
+  let UT = null, cuboUt = null, idsUt = null, utDoPonto = null;
+  const cacheUt = new Map();
 
   function aviso(txt, ms) {
     const a = $("aviso");
@@ -85,16 +88,16 @@
   }
 
   // ------------------------------------------------------------------ dados
-  async function carregarCubo() {
-    const buf = new Uint8Array(await (await fetch(C.cubo)).arrayBuffer());
+  async function carregarCubo(url = C.cubo, desc = resumo.cubo) {
+    const buf = new Uint8Array(await (await fetch(url)).arrayBuffer());
     let dados = buf.buffer;
     if (buf[0] === 0x1f && buf[1] === 0x8b) {
       const ds = new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
       dados = await new Response(ds).arrayBuffer();
     }
-    const n = resumo.cubo.linhas, cols = {};
+    const n = desc.linhas, cols = {};
     let off = 0;
-    for (const [nome, tipo] of resumo.cubo.colunas) {
+    for (const [nome, tipo] of desc.colunas) {
       const T = tipo === "u2" ? Uint16Array : Uint8Array;
       cols[nome] = new T(dados, off, n);
       off += n * T.BYTES_PER_ELEMENT;
@@ -102,8 +105,18 @@
     return cols;
   }
 
+  // Alvo no cubo das unidades: a unidade escolhida ou "todas do tipo" (sem contar duas vezes). -1 = sem filtro.
+  function alvoUt() {
+    if (!UT) return -1;
+    if (st.ut != null) return st.ut;
+    if (st.utTipo != null) return UT.tipos.find((t) => t.cod === st.utTipo).ut;
+    return -1;
+  }
   function contar() {
-    const { mun, contrato, dia, com, n, modelo, parceria, mapa } = cubo;
+    const utAlvo = alvoUt();
+    const cb = utAlvo >= 0 ? cuboUt : cubo;
+    const { mun, contrato, dia, com, n, modelo, parceria, mapa } = cb;
+    const ut = cb.ut;
     const N = n.length;
     const ufAlvo = st.uf ? idxUf[st.uf] : -1;
     const munAlvo = st.munIdx;
@@ -117,6 +130,7 @@
     const d0 = a ? paraDia(a) : -1, d1 = b ? paraDia(b) : 1e9;
     let total = 0, noMapa = 0, ocultos = 0;
     for (let i = 0; i < N; i++) {
+      if (utAlvo >= 0 && ut[i] !== utAlvo) continue;
       if (munAlvo >= 0 ? mun[i] !== munAlvo : (ufAlvo >= 0 && munUfIdx[mun[i]] !== ufAlvo)) continue;
       if (comAlvo >= 0 && com[i] !== comAlvo) continue;
       if (!mascara[modelo[i]]) continue;
@@ -154,6 +168,11 @@
     const [a, b] = intervaloTempo();
     if (a) f.push([">=", REF, a]);
     if (b) f.push(["<=", REF, b]);
+    const ua = alvoUt();
+    if (ua >= 0) {
+      const ids = idsUt[ua] || [];
+      f.push(ids.length ? ["match", ["get", "ID_TEC_SOC_CONSTRUIDA"], ids, true, false] : ["==", 1, 0]);
+    }
     if (st.ocultarFora) f.push(EXPR_NO_MUNICIPIO);
     return f;
   }
@@ -227,6 +246,8 @@
       const um = resumo.modelos.find((m) => st.modelos.has(m.cod));
       f.push({ sec: "tecnologia", txt: nm === 1 ? um.nome : `${nm} de ${tot} modelos`, limpar: () => $("mod-todos").click() });
     }
+    if (st.ut != null) f.push({ sec: "unidades", txt: UT.unidades[st.ut].nome, limpar: () => limparUnidade() });
+    else if (st.utTipo != null) f.push({ sec: "unidades", txt: `Tipo: ${nomeTipoUt(st.utTipo)}`, limpar: () => { $("f-ut-tipo").value = ""; disparar("f-ut-tipo"); } });
     if (st.parceria != null) f.push({ sec: "parceria", txt: `Parceria: ${resumo.parcerias[st.parceria].rotulo}`, limpar: () => { $("f-parceria").value = ""; disparar("f-parceria"); } });
     if (st.contrato != null)
       f.push({ sec: "parceria", txt: `Contrato: ${resumo.contratos[st.contrato].rotulo}`, limpar: () => { $("f-contrato").value = ""; disparar("f-contrato"); } });
@@ -252,6 +273,7 @@
     $("res-tecnologia").textContent = nm < tot ? `${nm} selecionada${nm === 1 ? "" : "s"}` : "";
     $("res-parceria").textContent = st.parceria == null ? ""
       : [resumo.parcerias[st.parceria].rotulo, st.contrato != null ? resumo.contratos[st.contrato].rotulo : ""].filter(Boolean).join(" · ");
+    $("res-unidades").textContent = st.ut != null ? UT.unidades[st.ut].nome : st.utTipo != null ? nomeTipoUt(st.utTipo) : "";
     $("res-exibicao").textContent = st.ocultarFora ? "" : "mostrando fora do município";
     $("res-cores").textContent = st.cor === "modelo" ? "por modelo" : st.cor === "qualidade" ? "por qualidade" : "";
   }
@@ -267,7 +289,7 @@
   // Os pontos de zoom baixo só conhecem UF, modelo, ano e o seletor. Com outros filtros (ou cor
   // por qualidade), o mapa usa os tiles completos em todos os zooms (amostrados em zoom baixo).
   function baixoAplicavel() {
-    return !!C.pontosBaixo && !st.mun && !st.com && st.parceria == null
+    return !!C.pontosBaixo && !st.mun && !st.com && st.parceria == null && alvoUt() < 0
       && (st.tempo === "todos" || st.tempo === "ano") && st.cor !== "qualidade";
   }
   function filtroBaixo() {
@@ -378,7 +400,7 @@
       } catch (e) { /* tenta a próxima */ }
     }
     if (!gj) { aviso("Não foi possível carregar o contorno do IBGE.", 4000); return; }
-    if ((tipo === "municipio" && st.mun !== cod) || (tipo === "uf" && (st.mun || idxUfCod(st.uf) !== cod))) return;
+    if ((tipo === "municipio" && st.mun !== cod) || (tipo === "uf" && (st.mun || st.ut != null || idxUfCod(st.uf) !== cod))) return;
     src.setData(gj);
     return gj;
   }
@@ -419,6 +441,7 @@
   function selecionarMunicipio(i) {
     const m = resumo.municipios[i];
     st.mun = m.cod; st.munIdx = i; st.uf = m.uf; st.com = null; st.calor = false;
+    if (st.ut != null) limparUnidade(true);
     if (map.getLayer("selecao")) fecharFicha();
     $("f-uf").value = m.uf;
     $("busca-municipio").value = $("f-municipio").value = `${m.nome} — ${m.uf}`;
@@ -562,6 +585,177 @@
     });
   }
 
+  // ------------------------------------------------------------------ unidades territoriais especiais
+  // Ponto na unidade = coordenada dentro da poligonal oficial (FUNAI / CNUC-MMA); sem poligonal, a unidade
+  // informada no registro. Totalizador: cubo próprio (mesmo formato do cubo principal + coluna "ut").
+  // Mapa: lista dos IDs dos pontos de cada unidade (expressão "match", consulta por tabela).
+  const VAZIO = { type: "FeatureCollection", features: [] };
+  const nomeTipoUt = (cod) => (UT.tipos.find((t) => t.cod === cod) || {}).nome || "";
+  function unidadesDoPonto(id) {
+    if (!UT || !utDoPonto) return null;
+    const js = utDoPonto.get(id);
+    return js ? js.map((j) => `${UT.unidades[j].nome} (${nomeTipoUt(UT.unidades[j].tipo)})`).join("; ") : null;
+  }
+
+  async function carregarUnidades() {
+    if (!C.unidades) return;
+    try {
+      UT = await (await fetch(C.unidades.lista)).json();
+      const ids = await (await fetch(C.unidades.ids)).json();
+      cuboUt = await carregarCubo(C.unidades.cubo, UT.cubo);
+      idsUt = [];
+      utDoPonto = new Map();
+      for (const [k, v] of Object.entries(ids)) {
+        idsUt[+k] = v;
+        if (+k < UT.unidades.length) v.forEach((id) => { const a = utDoPonto.get(id); a ? a.push(+k) : utDoPonto.set(id, [+k]); });
+      }
+    } catch (e) {
+      console.warn("Unidades territoriais indisponíveis:", e);
+      UT = null;
+      $("sec-unidades").classList.add("desabilitado");
+      $("f-ut-tipo").disabled = $("f-unidade").disabled = true;
+      $("f-unidade").placeholder = "Dados das unidades indisponíveis";
+      return;
+    }
+    UT.tipos.forEach((t) => $("f-ut-tipo").append(new Option(`${t.nome} (${fmt.format(t.unidades)} unidades · ${fmt.format(t.n)} tecnologias)`, t.cod)));
+    $("f-ut-tipo").addEventListener("change", (e) => {
+      st.utTipo = e.target.value === "" ? null : +e.target.value;
+      if (st.ut != null && st.utTipo != null && UT.unidades[st.ut].tipo !== st.utTipo) limparUnidade(true);
+      mostrarTipoUt();
+      atualizar();
+    });
+    iniciarBuscaUnidade($("f-unidade"), $("lista-unidades"));
+  }
+
+  function candidatasUt() {
+    return UT.unidades.map((u, j) => j).filter((j) => {
+      const u = UT.unidades[j];
+      return (st.utTipo == null || u.tipo === st.utTipo) && (!st.uf || u.ufs.includes(st.uf));
+    });
+  }
+  function iniciarBuscaUnidade(inp, lista) {
+    const nomes = UT.unidades.map((u) => norm(`${u.nome} ${u.sigla}`));
+    let ativo = -1, itens = [];
+    const fechar = () => { lista.hidden = true; ativo = -1; inp.setAttribute("aria-expanded", "false"); };
+    const desenhar = () => {
+      lista.innerHTML = "";
+      itens.forEach((j, k) => {
+        const u = UT.unidades[j];
+        const li = document.createElement("li");
+        li.setAttribute("role", "option");
+        li.setAttribute("aria-selected", k === ativo ? "true" : "false");
+        li.innerHTML = `<span></span> <small></small>`;
+        li.firstChild.textContent = u.nome;
+        li.lastChild.textContent = `${nomeTipoUt(u.tipo)} · ${u.ufs.join(", ") || "—"} · ${fmt.format(u.n)} tecnologias`;
+        li.addEventListener("mousedown", (e) => { e.preventDefault(); escolher(j); });
+        lista.append(li);
+      });
+      lista.hidden = !itens.length; inp.setAttribute("aria-expanded", String(!lista.hidden));
+    };
+    const escolher = (j) => { fechar(); inp.blur(); selecionarUnidade(j); };
+    const buscar = () => {
+      const q = norm(inp.value.trim());
+      const cand = candidatasUt();
+      if (!q) itens = cand.sort((a, b) => UT.unidades[b].n - UT.unidades[a].n || nomes[a].localeCompare(nomes[b]));
+      else {
+        const ini = [], meio = [];
+        cand.forEach((j) => { const nm = norm(UT.unidades[j].nome); if (nm.startsWith(q)) ini.push(j); else if (nomes[j].includes(q)) meio.push(j); });
+        itens = ini.concat(meio);
+      }
+      itens = itens.slice(0, 300); ativo = itens.length && q ? 0 : -1; desenhar();
+    };
+    inp.addEventListener("input", buscar);
+    inp.addEventListener("focus", () => { if (st.ut == null) buscar(); });
+    inp.addEventListener("click", () => { if (lista.hidden) { if (st.ut != null) inp.select(); buscar(); } });
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { ativo = Math.min(ativo + 1, itens.length - 1); desenhar(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { ativo = Math.max(ativo - 1, 0); desenhar(); e.preventDefault(); }
+      else if (e.key === "Enter" && ativo >= 0) { escolher(itens[ativo]); e.preventDefault(); }
+      else if (e.key === "Escape") fechar();
+    });
+    inp.addEventListener("blur", () => setTimeout(() => {
+      fechar();
+      if (st.ut != null) inp.value = UT.unidades[st.ut].nome; // desfaz texto digitado sem escolher
+    }, 150));
+    inp.addEventListener("search", () => { if (!inp.value && st.ut != null) limparUnidade(); });
+  }
+
+  async function geojsonUt(nome) {
+    if (cacheUt.has(nome)) return cacheUt.get(nome);
+    let gj = VAZIO;
+    try { const r = await fetch(`${C.unidades.poligonais}/${nome}.geojson`); if (r.ok) gj = await r.json(); } catch (e) { /* sem contorno */ }
+    cacheUt.set(nome, gj);
+    return gj;
+  }
+  // Contornos de todas as unidades do tipo escolhido (só sem unidade selecionada); clicáveis.
+  // O tipo/unidade pode ser escolhido antes de o mapa terminar de carregar: espera as camadas.
+  const camadasUt = () => (map && map.getSource("ut-tipo") ? Promise.resolve() : new Promise((r) => map.once("load", r)));
+  async function mostrarTipoUt() {
+    if (!map) return;
+    await camadasUt();
+    const t = st.utTipo;
+    if (t == null || st.ut != null) { map.getSource("ut-tipo").setData(VAZIO); return; }
+    const gj = await geojsonUt(`tipo_${t}`);
+    if (st.utTipo === t && st.ut == null) map.getSource("ut-tipo").setData(gj);
+  }
+
+  function infoUnidade(u) {
+    const el = $("ut-info");
+    el.hidden = false; el.innerHTML = "";
+    const b = document.createElement("b"); b.textContent = u.nome;
+    const d1 = document.createElement("div");
+    d1.textContent = [nomeTipoUt(u.tipo), u.ufs.join(", "), u.fase ? `fase: ${u.fase}` : "", u.esfera ? `esfera: ${u.esfera}` : ""]
+      .filter(Boolean).join(" · ");
+    const d2 = document.createElement("div");
+    d2.textContent = `${fmt.format(u.n)} tecnologias na unidade (sem os demais filtros)`;
+    const d3 = document.createElement("div"); d3.className = "nota";
+    d3.textContent = u.poligonal
+      ? `Poligonal oficial: ${u.fonte}. Contam os pontos cuja coordenada cai dentro dela (sem os marcados como fora do município, de coordenada suspeita).`
+      : "Sem poligonal oficial disponível: contam os registros que informam esta unidade.";
+    el.append(b, d1, d2, d3);
+    if (u.origem === "IBGE") {
+      const d4 = document.createElement("div"); d4.className = "nota";
+      d4.textContent = "Território do IBGE que não consta da lista de unidades do SIG Cisternas.";
+      el.append(d4);
+    }
+  }
+
+  async function selecionarUnidade(j) {
+    const u = UT.unidades[j];
+    if (st.mun) limparMunicipio(true);
+    st.ut = j;
+    if (st.utTipo != null && st.utTipo !== u.tipo) { st.utTipo = null; $("f-ut-tipo").value = ""; }
+    if (st.uf && !u.ufs.includes(st.uf)) { st.uf = null; $("f-uf").value = ""; }
+    if (map.getLayer("selecao")) fecharFicha();
+    $("f-unidade").value = u.nome;
+    $("sec-unidades").open = true;
+    infoUnidade(u);
+    mostrarLimite(null);
+    mostrarTipoUt();
+    await camadasUt();
+    if (st.ut !== j) return;
+    map.getSource("ut-sel").setData(VAZIO);
+    if (u.bbox) enquadrar(u.bbox);
+    atualizar();
+    if (u.poligonal) {
+      const gj = await geojsonUt(u.id);
+      if (st.ut === j) map.getSource("ut-sel").setData(gj);
+    }
+  }
+
+  function limparUnidade(semEnquadrar) {
+    st.ut = null;
+    $("f-unidade").value = "";
+    $("ut-info").hidden = true;
+    if (map && map.getSource("ut-sel")) map.getSource("ut-sel").setData(VAZIO);
+    mostrarTipoUt();
+    if (!semEnquadrar) {
+      if (st.uf) { const u = resumo.ufs.find((x) => x.sigla === st.uf); enquadrar(u.bbox); mostrarLimite("uf", u.cod); }
+      else enquadrar(C.limitesIniciais);
+    }
+    atualizar();
+  }
+
   // ------------------------------------------------------------------ busca de município
   const norm = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   function iniciarBusca(inp, lista) {
@@ -667,6 +861,8 @@
     $("f-uf").addEventListener("change", (e) => {
       st.uf = e.target.value || null;
       if (st.mun && resumo.municipios[st.munIdx].uf !== st.uf) limparMunicipio(true);
+      if (st.ut != null && st.uf && !UT.unidades[st.ut].ufs.includes(st.uf)) limparUnidade(true);
+      if (st.ut != null) { atualizar(); return; }
       if (st.uf) {
         const u = resumo.ufs.find((x) => x.sigla === st.uf);
         enquadrar(u.bbox); mostrarLimite("uf", u.cod);
@@ -734,6 +930,7 @@
       document.querySelector('input[name="tempo"][value="todos"]').click();
       st.de = st.ate = null; $("tempo-de").value = $("tempo-ate").value = "";
       st.parceria = null; $("f-parceria").value = ""; st.contrato = null; preencherContratos();
+      if (UT) { st.utTipo = null; $("f-ut-tipo").value = ""; limparUnidade(true); mostrarTipoUt(); }
       st.uf = null; $("f-uf").value = "";
       lista.querySelectorAll("input").forEach((i) => { i.checked = true; });
       st.modelos = new Set(resumo.modelos.map((m) => m.cod));
@@ -765,6 +962,7 @@
       <dl>
         ${linha("Modelo", `${p.NU_MODELO_TECNOLOGIA}${mod.uso ? ` · ${mod.uso} · ${mod.finalidade}` : ""}`)}
         ${linha("Comunidade", p.NO_COMUNIDADE)}
+        ${linha("Unidade territorial", unidadesDoPonto(p.ID_TEC_SOC_CONSTRUIDA))}
         ${linha("Município", `${p.NO_MUNICIPIO} — ${p.SG_UF}`)}
         ${linha("Código IBGE", p.CO_IBGE)}
         ${linha("Coordenadas", `${y.toFixed(6)}, ${x.toFixed(6)}`)}
@@ -850,6 +1048,25 @@
       map.addLayer({ id: "area-sombra", type: "line", source: "area", paint: { "line-color": "#000", "line-opacity": 0.45, "line-width": 5 } });
       map.addLayer({ id: "area-linha", type: "line", source: "area", paint: { "line-color": C.corArea, "line-width": 2.5 } });
 
+      // Unidades territoriais: contornos do tipo escolhido (clicáveis) e a unidade selecionada.
+      if (C.unidades) {
+        const cu = C.unidades.cor;
+        map.addSource("ut-tipo", { type: "geojson", data: VAZIO, attribution: C.unidades.atribuicao });
+        map.addLayer({ id: "ut-tipo-preench", type: "fill", source: "ut-tipo", paint: { "fill-color": cu, "fill-opacity": 0.1 } });
+        map.addLayer({ id: "ut-tipo-linha", type: "line", source: "ut-tipo", paint: { "line-color": cu, "line-width": 1.2, "line-opacity": 0.9 } });
+        map.addSource("ut-sel", { type: "geojson", data: VAZIO, attribution: C.unidades.atribuicao });
+        map.addLayer({ id: "ut-sel-preench", type: "fill", source: "ut-sel", paint: { "fill-color": cu, "fill-opacity": 0.12 } });
+        map.addLayer({ id: "ut-sel-sombra", type: "line", source: "ut-sel", paint: { "line-color": "#000", "line-opacity": 0.4, "line-width": 4.5 } });
+        map.addLayer({ id: "ut-sel-linha", type: "line", source: "ut-sel", paint: { "line-color": cu, "line-width": 2.2 } });
+        const dica = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: "dica-ut", offset: 8 });
+        map.on("mousemove", "ut-tipo-preench", (e) => {
+          const p = e.features[0].properties;
+          map.getCanvas().style.cursor = map.getCanvas().style.cursor || "pointer";
+          dica.setLngLat(e.lngLat).setText(`${p.nome} · ${fmt.format(p.n)} tecnologias`).addTo(map);
+        });
+        map.on("mouseleave", "ut-tipo-preench", () => { dica.remove(); map.getCanvas().style.cursor = ""; });
+      }
+
       // O mesmo arquivo de tiles em DUAS fontes: "cisternas" só é usada do zoom 9 em diante (tiles com precisão
       // total) e "cisternas-amostra" só abaixo do zoom 9. Nos zooms baixos o GDAL reduz a precisão das
       // coordenadas dos tiles densos (grade de ~1,2 km no z8); com fontes separadas esses tiles nunca são
@@ -924,6 +1141,8 @@
           const baixos = camadasBaixo().filter((id) => map.getLayer(id));
           const fb = baixos.length ? map.queryRenderedFeatures(caixa, { layers: baixos }) : [];
           if (fb.length) { map.easeTo({ center: fb[0].geometry.coordinates, zoom: Math.max(C.zoomCompleto + 1, map.getZoom() + 3) }); return; }
+          const fu = map.getLayer("ut-tipo-preench") ? map.queryRenderedFeatures(e.point, { layers: ["ut-tipo-preench"] }) : [];
+          if (fu.length) { selecionarUnidade(fu[0].properties.i); return; }
           fecharFicha(); return;
         }
         const vistos = new Set();
@@ -953,6 +1172,7 @@
     resumo.municipios.forEach((m, i) => { munUfIdx[i] = idxUf[m.uf]; munPorCod[m.cod] = i; });
     iniciarCores();
     iniciarPainel();
+    await carregarUnidades();
     iniciarBusca($("busca-municipio"), $("lista-municipios"));
     iniciarBusca($("f-municipio"), $("lista-municipios-painel"));
     $("btn-fechar-ficha").addEventListener("click", fecharFicha);
@@ -960,7 +1180,8 @@
     $("ficha-prox").addEventListener("click", () => { fichaPos = (fichaPos + 1) % fichaLista.length; desenharFicha(); });
     atualizar();
     aviso(null);
-    window.__app = { st, contar, resumo, selecionarMunicipio, munPorCod, area: () => areaAtual };
+    window.__app = { st, contar, resumo, selecionarMunicipio, munPorCod, area: () => areaAtual,
+      selecionarUnidade, limparUnidade, unidades: () => UT };
   }
   iniciar();
 })();

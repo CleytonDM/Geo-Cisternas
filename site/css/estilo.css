@@ -182,3 +182,4 @@ body.painel-fechado .seg-base { left: 12px; }
 }
 .area-info { margin: 6px 0 4px; padding: 8px 10px; border-left: 3px solid #00b8d4; background: #eefbfd; border-radius: 6px; font-size: 13px; }
 .area-info .nota { margin: 4px 0 0; }
+.dica-ut .maplibregl-popup-content { padding: 4px 8px; font-size: 12.5px; }

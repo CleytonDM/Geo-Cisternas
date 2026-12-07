@@ -36,6 +36,8 @@ Concentra tudo o que muda de uma base para outra:
 | 03 | `03_gerar_tiles.py` | parquet público → `site/tiles/cisternas.pmtiles` | ~35 min |
 | 04 | `04_gerar_resumo.py` | parquet público → `site/data/resumo.json` (listas dos menus) e `site/data/cubo.bin.gz` (contagens do totalizador) | ~5 s |
 
+| 08 | `08_gerar_unidades_territoriais.py` | lista do SIG + poligonais FUNAI/CNUC + parquet público + `resumo.json` → `site/data/unidades.json`, `unidades_cubo.bin.gz`, `unidades_ids.json`, `unidades/*.geojson` | ~25 s |
+
 \* Tempo medido na máquina de desenvolvimento com 1,36 milhão de linhas.
 
 ```powershell
@@ -167,3 +169,11 @@ No total, são cerca de 25 MB, e o maior tile tem cerca de 1,5 MB.
 - GDAL sem descarte: um único tile chegava a 20–28 MB nos zooms 3 e 5, o que é inviável para web.
 - Mapa de calor de densidade: o usuário rejeitou.
 - tippecanoe: indisponível sem instalar software.
+
+### Unidades territoriais especiais (08)
+
+Rode depois do 04 (usa os índices de `resumo.json`). A lista de unidades e tipos vem do SIG (`[referencias.unidades]` do `config.toml`); só as unidades ativas (`ST_SITUACAO = S`). No tipo quilombola entram também os 495 territórios do IBGE que não estão na lista do SIG (`incluir_todos_quilombolas_ibge`), com id `ibge-<COD_TQ>`.
+
+- **Poligonais:** Terras Indígenas da FUNAI; FLONA, RESEX e RDS do CNUC/MMA; territórios quilombolas do IBGE (Censo 2022). O casamento é pelo nome sem a categoria e sem acentos; TIs com mais de uma fase (ex.: regularizada + ampliação) têm as poligonais unidas. Fontes em `docs/fontes_referencias.md`.
+- **Ponto na unidade:** coordenada dentro da poligonal oficial, só para pontos coerentes com o município informado (não "fora do município"). Unidade sem poligonal: registros que informam a unidade em `NO_UNIDADE_TERRITORIAL_ESPECIAL`.
+- **Site:** o totalizador usa `unidades_cubo.bin.gz` (mesmo formato do cubo + coluna `ut`); o mapa filtra os pontos pela lista de IDs da unidade (`unidades_ids.json`), sem regerar os tiles.

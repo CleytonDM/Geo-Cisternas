@@ -8,6 +8,9 @@ O código deste repositório está sob a licença MIT (ver `LICENSE`). **Os dado
 |---|---|---|---|
 | **Programa Cisternas, MDS** (Ministério do Desenvolvimento e Assistência Social, Família e Combate à Fome) | Registros das tecnologias sociais construídas. A base bruta tem dados pessoais e **nunca** sai do computador local. Só a versão pública, sem os 6 campos pessoais, é publicada | Dados de governo. A publicação oficial depende do MDS (ver "Aviso" no README) | "Tecnologias: Programa Cisternas / MDS" (no mapa) |
 | **IBGE**, Malha Municipal 2025 (`BR_Municipios_2025`) | Teste ponto-em-polígono do município (pipeline) | Dados públicos do IBGE. É preciso citar a fonte | "Malha municipal: IBGE 2025" (no mapa) |
+| **FUNAI**, Terras Indígenas (GeoServer, `tis_poligonais`) | Poligonais das TIs: filtro e contorno no mapa (simplificadas ~30 m) | Dados públicos do governo federal; o GeoServer não indica licença formal. É preciso citar a fonte | "Terras Indígenas: FUNAI" (no mapa) |
+| **IBGE**, Censo 2022, Territórios Quilombolas oficialmente delimitados | Poligonais das comunidades quilombolas: filtro e contorno no mapa | Dados públicos do IBGE. É preciso citar a fonte | "Territórios quilombolas: IBGE" (no mapa) |
+| **MMA**, Cadastro Nacional de Unidades de Conservação (CNUC 2025_08) | Poligonais de FLONA, RESEX e RDS: filtro e contorno no mapa | **Creative Commons Atribuição** (dados.mma.gov.br) | "Unidades de Conservação: CNUC/MMA" (no mapa) |
 | **IBGE**, API de malhas v3 | Contorno do município/UF selecionado, carregado no navegador | Dados públicos do IBGE | "Limites: IBGE" (no mapa) |
 
 ## Mapas base

@@ -19,6 +19,18 @@ window.CONFIG = {
   cubo: `${BASE}/data/cubo.bin.gz?v=${VERSAO_DADOS}`,
   // Áreas estimadas das comunidades, um GeoJSON por município (pipeline/05_gerar_areas_comunidades.py).
   areas: `${BASE}/data/comunidades`,
+  // Unidades territoriais especiais: lista, contagens, IDs dos pontos e poligonais simplificadas
+  // (pipeline/08_gerar_unidades_territoriais.py; fontes: FUNAI, CNUC/MMA e IBGE).
+  unidades: {
+    lista: `${BASE}/data/unidades.json?v=${VERSAO_DADOS}`,
+    cubo: `${BASE}/data/unidades_cubo.bin.gz?v=${VERSAO_DADOS}`,
+    ids: `${BASE}/data/unidades_ids.json?v=${VERSAO_DADOS}`,
+    poligonais: `${BASE}/data/unidades`, // <id>.geojson e tipo_<t>.geojson
+    cor: "#ff7a45",
+    atribuicao: 'Terras Indígenas: <a href="https://www.gov.br/funai/pt-br/atuacao/terras-indigenas/geoprocessamento-e-mapas" target="_blank" rel="noopener">FUNAI</a> · ' +
+      'Unidades de Conservação: <a href="https://dados.mma.gov.br/dataset/unidadesdeconservacao" target="_blank" rel="noopener">CNUC/MMA</a> · ' +
+      'Territórios quilombolas: <a href="https://www.ibge.gov.br/" target="_blank" rel="noopener">IBGE (Censo 2022)</a>',
+  },
   // Pontos de zoom baixo/médio com desbaste por pixel (pipeline/07_gerar_pontos_zoom_baixo.py):
   // um arquivo por zoom (0 a 8); a partir de "zoomCompleto" o mapa usa os tiles completos acima.
   pontosBaixo: { url: `${BASE}/tiles/pontos_baixo_z{z}.pmtiles`, zmax: 8 },

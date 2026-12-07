@@ -7,6 +7,7 @@ O que é enviado (chaves no bucket = caminhos relativos a site/):
     data/resumo.json
     data/cubo.bin.gz
     data/comunidades/*.geojson  (+ _resumo.json)
+    data/unidades.json, data/unidades_ids.json, data/unidades_cubo.bin.gz, data/unidades/*.geojson
 Nada de dados/ (bruto, processados, referências) é enviado.
 
 Pré-requisitos:
@@ -18,6 +19,7 @@ Uso:
     .venv\Scripts\python pipeline\06_publicar_r2.py --simular     # só lista o que seria enviado
     .venv\Scripts\python pipeline\06_publicar_r2.py               # envia (só arquivos novos/alterados)
     .venv\Scripts\python pipeline\06_publicar_r2.py --cors        # também aplica pipeline/r2/cors.json ao bucket
+    .venv\Scripts\python pipeline\06_publicar_r2.py --somente data/unidades   # só as chaves com esse prefixo
 
 Antes de enviar, roda a mesma verificação de dados pessoais dos outros scripts (CPF válido).
 """
@@ -59,6 +61,9 @@ def arquivos() -> list[Path]:
     lista += sorted((SITE / "tiles").glob("pontos_baixo_z*.pmtiles"))
     lista += sorted((SITE / "data" / "comunidades").glob("*.geojson"))
     lista += [SITE / "data" / "comunidades" / "_resumo.json"]
+    # Unidades territoriais especiais (08_gerar_unidades_territoriais.py), se geradas.
+    lista += [p for p in (SITE / "data" / n for n in ("unidades.json", "unidades_ids.json", "unidades_cubo.bin.gz")) if p.exists()]
+    lista += sorted((SITE / "data" / "unidades").glob("*.geojson"))
     faltando = [str(p.relative_to(RAIZ)) for p in lista if not p.exists()]
     if faltando:
         sys.exit(f"ERRO: arquivos não encontrados (rode o pipeline 03-05): {faltando[:5]}")
@@ -94,8 +99,12 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--simular", action="store_true")
     ap.add_argument("--cors", action="store_true")
+    ap.add_argument("--somente", nargs="+", metavar="PREFIXO",
+                    help="envia só as chaves que começam com estes prefixos (ex.: data/unidades)")
     args = ap.parse_args()
     lista = arquivos()
+    if args.somente:
+        lista = [p for p in lista if p.relative_to(SITE).as_posix().startswith(tuple(args.somente))]
     total = sum(p.stat().st_size for p in lista)
     print(f"{len(lista)} arquivos, {total / 1e6:.1f} MB")
     verificar_privacidade(lista)

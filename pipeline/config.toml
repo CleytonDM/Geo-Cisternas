@@ -83,3 +83,17 @@ CONTRATO = "NU_CONTRATO || '/' || ANO_CONTRATO::VARCHAR"
 entidade_parceira = "dados/referencias/Dados_SIG/TB_ENTIDADE_PARCEIRA_202612062047.csv"
 entidade_executora = "dados/referencias/Dados_SIG/TB_ENTIDADE_EXECUTORA_202612062047.csv"
 municipio = "dados/referencias/Dados_SIG/TB_MUNICIPIO_202612062051.csv"
+
+[referencias.unidades]
+# Unidades territoriais especiais (08_gerar_unidades_territoriais.py). Lista do SIG Cisternas e poligonais
+# oficiais abertas (ver docs/fontes_referencias.md). Ficam só na máquina local (dados/referencias/).
+unidade = "dados/referencias/Dados_SIG/TB_UNIDADE_TERRITORIAL_202612062050.csv"
+tipo = "dados/referencias/Dados_SIG/TB_TIPO_UNIDADE_TERRITORIAL_202612062050.csv"
+funai = "dados/referencias/unidades_territoriais/funai/tis_poligonais.shp"
+cnuc = "dados/referencias/unidades_territoriais/cnuc/cnuc_2025_08.shp"
+ibge_quilombolas = "dados/referencias/unidades_territoriais/ibge_tq/BR_TQ_2apuracao_181023/CD2022_Territorios_Quilombolas_oficialmente_delimitados_181023.shp"
+# Nome no SIG = nome na fonte. "Paraná De Baixo": os 24 registros (comunidade "NOSSA SENHORA DA GRAÇAS PARANÁ DE
+# BAIXO", Óbidos-PA) caem todos no território "Nossa Senhora da Graça" do IBGE, que não tem outros pontos.
+apelidos = { "Paraná De Baixo" = "Nossa Senhora da Graça" }
+# Inclui no tipo "Comunidade Quilombola" todos os territórios do IBGE, também os que não estão na lista do SIG.
+incluir_todos_quilombolas_ibge = true
