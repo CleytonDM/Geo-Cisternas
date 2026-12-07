@@ -286,10 +286,10 @@
   const CONTORNO = ["interpolate", ["linear"], ["zoom"], 9, 0, 11, 0.6, 14, 1, 16, 1.2];
   const camadasBaixo = () => (C.pontosBaixo ? [...Array(C.pontosBaixo.zmax + 1).keys()].map((z) => `pb-z${z}`) : []);
 
-  // Os pontos de zoom baixo só conhecem UF, modelo, ano e o seletor. Com outros filtros (ou cor
+  // Os pontos de zoom baixo só conhecem UF, modelo, ano, contrato (e daí a parceria) e o seletor. Com outros filtros (ou cor
   // por qualidade), o mapa usa os tiles completos em todos os zooms (amostrados em zoom baixo).
   function baixoAplicavel() {
-    return !!C.pontosBaixo && !st.mun && !st.com && st.parceria == null && alvoUt() < 0
+    return !!C.pontosBaixo && !st.mun && !st.com && alvoUt() < 0
       && (st.tempo === "todos" || st.tempo === "ano") && st.cor !== "qualidade";
   }
   function filtroBaixo() {
@@ -297,6 +297,9 @@
     if (st.uf) f.push(["==", ["get", "UF"], st.uf]);
     if (st.modelos.size < resumo.modelos.length) f.push(["in", ["get", "MOD"], ["literal", [...st.modelos]]]);
     if (st.tempo === "ano" && st.ano) f.push(["==", ["get", "ANO"], Number(st.ano)]);
+    // CT = índice do contrato no resumo (07_gerar_pontos_zoom_baixo.py)
+    if (st.parceria != null)
+      f.push(["in", ["get", "CT"], ["literal", st.contrato != null ? [st.contrato] : resumo.parcerias[st.parceria].contratos]]);
     if (st.ocultarFora) f.push(["==", ["get", "VIS"], 1]);
     return f;
   }
@@ -1099,7 +1102,7 @@
         }
       }
       // Amostra dos tiles completos em zoom baixo: só usada quando há filtros que os pontos de zoom baixo
-      // (desbaste por pixel) não conhecem (município, parceria/contrato, mês/intervalo, cor por qualidade).
+      // (desbaste por pixel) não conhecem (município, mês/intervalo, cor por qualidade).
       map.addLayer({
         id: "pontos-amostra", type: "circle", source: "cisternas-amostra", "source-layer": C.camada,
         maxzoom: C.zoomCompleto, layout: { visibility: "none" },

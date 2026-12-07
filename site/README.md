@@ -65,7 +65,7 @@ Tudo fica em **`config.js`**:
   - A cor fica em `corArea`, no `config.js`.
 - **Mapa de calor:** é a alternativa à área (caixa separada); também exige comunidade selecionada.
 
-**Escala:** do zoom 0 ao 8, o mapa usa os arquivos `tiles/pontos_baixo_z{z}.pmtiles` (gerados pelo `pipeline/07_gerar_pontos_zoom_baixo.py`), com **um ponto real por pixel** para cada combinação de UF, modelo, ano e seletor de pontos fora do município. Pontos no mesmo pixel não se distinguem, então o desenho equivale ao de todos os pontos. A partir do zoom 9, o mapa usa os tiles completos. Em zoom baixo, clicar num ponto aproxima até ele; a ficha abre a partir do zoom 9. Com filtro de município, comunidade, parceria/contrato, mês/intervalo ou cor por qualidade, o zoom baixo volta à amostra dos tiles completos. O totalizador não muda.
+**Escala:** do zoom 0 ao 8, o mapa usa os arquivos `tiles/pontos_baixo_z{z}.pmtiles` (gerados pelo `pipeline/07_gerar_pontos_zoom_baixo.py`), com **um ponto real por pixel** para cada combinação de UF, modelo, ano, contrato e seletor de pontos fora do município. Pontos no mesmo pixel não se distinguem, então o desenho equivale ao de todos os pontos. A partir do zoom 9, o mapa usa os tiles completos. Em zoom baixo, clicar num ponto aproxima até ele; a ficha abre a partir do zoom 9. Com filtro de município, comunidade, mês/intervalo ou cor por qualidade, o zoom baixo volta à amostra dos tiles completos. O totalizador não muda.
 
 ## Teste automático
 

@@ -264,7 +264,12 @@ def main() -> None:
            f"{len(rotulos)} parcerias")
         # aproxima na UF da parceria: em zoom nacional os tiles trazem só uma amostra
         ver_uf = lambda uf: page.evaluate(f"(() => {{ const u = window.__app.resumo.ufs.find(x => x.sigla === '{uf}'); window.__mapa.fitBounds(u.bbox, {{duration: 0}}); }})()")  # noqa: E731
-        props_js = "window.__mapa.queryRenderedFeatures({layers:['pontos','pontos-amostra']}).map(f => [f.properties.SG_ENTIDADE_PARCEIRA, f.properties.CONTRATO + '|' + f.properties.SG_ENTIDADE_EXECUTORA])"
+        # pontos completos (z9+ e amostra) e pontos de zoom baixo (só têm CT = índice do contrato no resumo)
+        props_js = """(() => { const m = window.__mapa, R = window.__app.resumo;
+          const ids = m.getStyle().layers.map(l => l.id).filter(id => ['pontos', 'pontos-amostra'].includes(id) || id.startsWith('pb-z'));
+          return m.queryRenderedFeatures({layers: ids}).map(f => { const p = f.properties;
+            if (p.CT != null) { const c = R.contratos[p.CT]; return [c.parceira, c.contrato + '|' + c.executora]; }
+            return [p.SG_ENTIDADE_PARCEIRA, p.CONTRATO + '|' + p.SG_ENTIDADE_EXECUTORA]; }); })()"""
         ip = page.evaluate(f"window.__app.resumo.parcerias.findIndex(p => p.ano === {ano_pc} && p.numero === '{nu_pc}')")
         page.select_option("#f-parceria", str(ip))
         page.wait_for_timeout(300)
@@ -273,6 +278,14 @@ def main() -> None:
            f"opções={n_ops - 1} parquet={len(contratos_pc)}")
         e = esperado(W_PC)
         ok("totalizador parceria", total_tela(page) == e, f"tela={total_tela(page)} parquet={e}")
+        # zoom nacional: os pontos de zoom baixo (1 por pixel) também filtram pela parceria (atributo CT)
+        page.evaluate("window.__mapa.jumpTo({center: [-42, -9], zoom: 4.5})")
+        esperar_mapa(page)
+        cts = page.evaluate("window.__mapa.queryRenderedFeatures({layers: window.__mapa.getStyle().layers"
+                            ".filter(l => l.id.startsWith('pb-z')).map(l => l.id)}).map(f => f.properties.CT)")
+        lista = page.evaluate(f"window.__app.resumo.parcerias[{ip}].contratos")
+        ok("zoom baixo mostra os pontos da parceria", len(cts) > 50 and all(c in lista for c in cts),
+           f"{len(cts)} pontos em z4,5; {len(set(cts))} de {len(lista)} contratos")
         ver_uf(uf_pc); esperar_mapa(page)
         props = page.evaluate(props_js)
         ok("mapa filtra por parceria", len(props) > 0 and all(pa == parc and k in contratos_pc for pa, k in props),
