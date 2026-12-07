@@ -83,9 +83,22 @@ def main() -> None:
     mun_cod, mun_nome, mun_uf = duckdb.sql(
         f"SELECT CO_IBGE, any_value(NO_MUNICIPIO), any_value(SG_UF) FROM read_parquet('{PQ}') "
         "WHERE SG_UF='PE' GROUP BY 1 ORDER BY count(*) DESC LIMIT 1").fetchall()[0]
-    parc, ct, exe, uf_ct = duckdb.sql(
-        f"SELECT SG_ENTIDADE_PARCEIRA, NU_CONTRATO || '/' || ANO_CONTRATO, SG_ENTIDADE_EXECUTORA, mode(SG_UF) "
-        f"FROM read_parquet('{PQ}') WHERE SG_ENTIDADE_PARCEIRA <> 'AP1MC' GROUP BY 1, 2, 3 ORDER BY count(*) DESC LIMIT 1").fetchall()[0]
+    # Parceria (instrumento) com vários contratos, de uma parceira que tem outros instrumentos
+    # (exercita o filtro por lista de contratos); e o maior contrato dela.
+    ano_pc, nu_pc, parc, uf_pc = duckdb.sql(
+        f"SELECT ANO_INSTRUMENTO, NU_INSTRUMENTO, any_value(SG_ENTIDADE_PARCEIRA), mode(SG_UF) FROM read_parquet('{PQ}') "
+        f"WHERE SG_ENTIDADE_PARCEIRA <> 'AP1MC' AND SG_ENTIDADE_PARCEIRA IN (SELECT SG_ENTIDADE_PARCEIRA FROM read_parquet('{PQ}') "
+        "GROUP BY 1 HAVING count(DISTINCT (ANO_INSTRUMENTO, NU_INSTRUMENTO)) > 1) GROUP BY 1, 2 "
+        "HAVING count(DISTINCT (NU_CONTRATO, ANO_CONTRATO, SG_ENTIDADE_EXECUTORA)) > 1 ORDER BY count(*) DESC LIMIT 1").fetchall()[0]
+    W_PC = f"ANO_INSTRUMENTO={ano_pc} AND NU_INSTRUMENTO='{nu_pc}'"
+    contratos_pc = {f"{c}|{x}" for c, x in duckdb.sql(
+        f"SELECT DISTINCT NU_CONTRATO || '/' || ANO_CONTRATO, SG_ENTIDADE_EXECUTORA FROM read_parquet('{PQ}') WHERE {W_PC}").fetchall()}
+    ct, exe, uf_ct = duckdb.sql(
+        f"SELECT NU_CONTRATO || '/' || ANO_CONTRATO, SG_ENTIDADE_EXECUTORA, mode(SG_UF) FROM read_parquet('{PQ}') "
+        f"WHERE {W_PC} GROUP BY 1, 2 ORDER BY count(*) DESC LIMIT 1").fetchall()[0]
+    ano_um, nu_um = duckdb.sql(
+        f"SELECT ANO_INSTRUMENTO, NU_INSTRUMENTO FROM read_parquet('{PQ}') GROUP BY 1, 2 "
+        "HAVING count(DISTINCT (NU_CONTRATO, ANO_CONTRATO, SG_ENTIDADE_EXECUTORA)) = 1 ORDER BY count(*) DESC LIMIT 1").fetchall()[0]
 
     mes = duckdb.sql(
         f"SELECT strftime({REF}, '%Y-%m') FROM read_parquet('{PQ}') WHERE CO_IBGE='{mun_cod}' "
@@ -241,21 +254,47 @@ def main() -> None:
         if args.capturas:
             page.screenshot(path=str(capt / "02_filtro_ficha.png"))
 
-        # 7. Parceira + contrato (totalizador; mapa só se os tiles tiverem CONTRATO)
+        # 7. Parceria (instrumento) e contrato, em duas camadas
         page.click("#btn-limpar")
         page.click("summary:has-text('Parceria')")
-        page.select_option("#f-parceira", parc)
-        idx = page.evaluate(f"window.__app.resumo.contratos.findIndex(c => c.contrato==='{ct}' && c.executora==='{exe}')")
+        ok("contrato bloqueado sem parceria", page.is_disabled("#f-contrato"))
+        rotulos = page.evaluate("[...document.querySelectorAll('#f-parceria option')].slice(1).map(o => o.textContent)")
+        anos = [int(r.split(" - ")[0]) for r in rotulos]
+        ok("parcerias do mais recente ao mais antigo", anos == sorted(anos, reverse=True) and len(set(rotulos)) == len(rotulos),
+           f"{len(rotulos)} parcerias")
+        # aproxima na UF da parceria: em zoom nacional os tiles trazem só uma amostra
+        ver_uf = lambda uf: page.evaluate(f"(() => {{ const u = window.__app.resumo.ufs.find(x => x.sigla === '{uf}'); window.__mapa.fitBounds(u.bbox, {{duration: 0}}); }})()")  # noqa: E731
+        props_js = "window.__mapa.queryRenderedFeatures({layers:['pontos','pontos-amostra']}).map(f => [f.properties.SG_ENTIDADE_PARCEIRA, f.properties.CONTRATO + '|' + f.properties.SG_ENTIDADE_EXECUTORA])"
+        ip = page.evaluate(f"window.__app.resumo.parcerias.findIndex(p => p.ano === {ano_pc} && p.numero === '{nu_pc}')")
+        page.select_option("#f-parceria", str(ip))
+        page.wait_for_timeout(300)
+        n_ops = page.evaluate("document.querySelectorAll('#f-contrato option').length")
+        ok("contratos só da parceria", not page.is_disabled("#f-contrato") and n_ops == len(contratos_pc) + 1,
+           f"opções={n_ops - 1} parquet={len(contratos_pc)}")
+        e = esperado(W_PC)
+        ok("totalizador parceria", total_tela(page) == e, f"tela={total_tela(page)} parquet={e}")
+        ver_uf(uf_pc); esperar_mapa(page)
+        props = page.evaluate(props_js)
+        ok("mapa filtra por parceria", len(props) > 0 and all(pa == parc and k in contratos_pc for pa, k in props),
+           f"{len(props)} pontos renderizados")
+        idx = page.evaluate(f"window.__app.resumo.contratos.findIndex(c => c.contrato==='{ct}' && c.executora==='{exe}' && c.parceira==='{parc}')")
         page.select_option("#f-contrato", str(idx))
         page.wait_for_timeout(300)
-        e = esperado(f"SG_ENTIDADE_PARCEIRA='{parc}' AND NU_CONTRATO || '/' || ANO_CONTRATO='{ct}' AND SG_ENTIDADE_EXECUTORA='{exe}'")
-        ok("totalizador parceira+contrato", total_tela(page) == e, f"tela={total_tela(page)} parquet={e}")
-        # aproxima na UF dos pontos do contrato: em zoom nacional os tiles trazem só uma amostra
-        page.evaluate(f"(() => {{ const u = window.__app.resumo.ufs.find(x => x.sigla === '{uf_ct}'); window.__mapa.fitBounds(u.bbox, {{duration: 0}}); }})()")
-        esperar_mapa(page)
-        props = page.evaluate("window.__mapa.queryRenderedFeatures({layers:['pontos','pontos-amostra']}).map(f => [f.properties.CONTRATO, f.properties.SG_ENTIDADE_EXECUTORA])")
-        ok("mapa filtra por contrato", len(props) > 0 and all(c == ct and x == exe for c, x in props),
+        e = esperado(f"{W_PC} AND NU_CONTRATO || '/' || ANO_CONTRATO='{ct}' AND SG_ENTIDADE_EXECUTORA='{exe}'")
+        ok("totalizador parceria+contrato", total_tela(page) == e, f"tela={total_tela(page)} parquet={e}")
+        ver_uf(uf_ct); esperar_mapa(page)
+        props = page.evaluate(props_js)
+        ok("mapa filtra por contrato", len(props) > 0 and all(pa == parc and k == f"{ct}|{exe}" for pa, k in props),
            f"{len(props)} pontos renderizados")
+        if args.capturas:
+            page.screenshot(path=str(capt / "05_filtro_parceria_contrato.png"))
+        ip = page.evaluate(f"window.__app.resumo.parcerias.findIndex(p => p.ano === {ano_um} && p.numero === '{nu_um}')")
+        page.select_option("#f-parceria", str(ip))
+        page.wait_for_timeout(300)
+        e = esperado(f"ANO_INSTRUMENTO={ano_um} AND NU_INSTRUMENTO='{nu_um}'")
+        ok("parceria com 1 contrato já selecionado", page.is_disabled("#f-contrato")
+           and page.evaluate("document.querySelectorAll('#f-contrato option').length") == 1 and total_tela(page) == e,
+           f"tela={total_tela(page)} parquet={e}")
 
         # 8. Área da comunidade
         page.click("#btn-limpar")

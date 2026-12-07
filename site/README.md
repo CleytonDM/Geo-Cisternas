@@ -7,7 +7,7 @@ O site lê **somente arquivos públicos**:
 | Arquivo | Gerado por | Conteúdo |
 |---|---|---|
 | `tiles/cisternas.pmtiles` | `pipeline/03_gerar_tiles.py` | pontos das tecnologias com os atributos do popup e dos filtros |
-| `data/resumo.json` | `pipeline/04_gerar_resumo.py` | listas dos menus (UFs, municípios com bbox e comunidades, modelos, parceiras, contratos) |
+| `data/resumo.json` | `pipeline/04_gerar_resumo.py` | listas dos menus (UFs, municípios com bbox e comunidades, modelos, parcerias, contratos) |
 | `data/cubo.bin.gz` | `pipeline/04_gerar_resumo.py` | contagens agregadas usadas pelo totalizador |
 | `data/comunidades/{CO_IBGE}.geojson` | `pipeline/05_gerar_areas_comunidades.py` | área estimada de cada comunidade (carregada sob demanda) |
 
@@ -52,13 +52,13 @@ Tudo fica em **`config.js`**:
   - UF e município, com busca e autocompletar;
   - comunidade;
   - modelo (múltipla escolha);
-  - entidade parceira e contrato (nº/ano e executora).
+  - parceria e contrato, em duas camadas. A parceria (instrumento) aparece como "Ano - UF - nº - entidade parceira", do ano mais recente para o mais antigo. O contrato só pode ser escolhido depois da parceria e aparece como "entidade executora - nº/ano"; se a parceria tem um único contrato, ele já vem selecionado. A UF é a da sede da entidade parceira, e os nomes resumidos vêm das tabelas do SIG Cisternas (ver `pipeline/README.md`).
   - **Unidades territoriais especiais** aparecem como "em breve", porque ainda faltam as malhas.
 - **Exibição → "Ocultar pontos fora do município"** (ligado por padrão): esconde no mapa, no mapa de calor e na legenda de qualidade os pontos que caem fora do limite IBGE do município informado, a mais de 1 km da divisa, inclusive no mar ou fora do Brasil. Os pontos na divisa continuam visíveis. O totalizador continua contando todas as tecnologias e mostra quantas estão no mapa, quantas estão ocultas e quantas não têm coordenada.
 - **Totalizador:** soma o cubo agregado conforme os filtros. Mostra o total de tecnologias e quantas delas têm coordenada utilizável no mapa.
 - **Cores:** cor única, cor por modelo (com seletor de cor para cada modelo e legenda) ou cor pela qualidade da coordenada.
 - **Município:** ao escolher, o mapa aproxima e mostra o contorno do IBGE. Para UF funciona igual.
-- **Ficha pública:** abre ao clicar no ponto. Mostra modelo, comunidade, município/UF, coordenadas, pessoas na família, datas, parceira, executora, contrato e a qualidade da coordenada com uma explicação. Se várias tecnologias estiverem no mesmo ponto, as setas da ficha navegam entre elas.
+- **Ficha pública:** abre ao clicar no ponto. Mostra modelo, comunidade, município/UF, coordenadas, pessoas na família, datas, parceria, entidade parceira, contrato, entidade executora e a qualidade da coordenada com uma explicação. Se várias tecnologias estiverem no mesmo ponto, as setas da ficha navegam entre elas.
 - **Área da comunidade:** é a opção padrão quando um município e uma comunidade estão selecionados. O mapa desenha um contorno contínuo e arredondado em volta dos pontos da comunidade (gerado por `pipeline/05_gerar_areas_comunidades.py`) e aproxima até ele. A barra lateral mostra "Área estimada: X km², N de M tecnologias; K pontos distantes não considerados".
   - Os pontos descartados aparecem **na posição original**, em cinza com borda vermelha. O link "Mostrar pontos distantes" enquadra a área junto com eles.
   - **Nenhum ponto é movido:** a área é só uma camada desenhada por cima.

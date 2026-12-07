@@ -25,6 +25,7 @@ Concentra tudo o que muda de uma base para outra:
 | `[qualidade]` | retângulo do Brasil, nº mínimo de casas decimais, malha municipal do IBGE (caminho e colunas) e tolerância de divisa (m) |
 | `[saida]` | caminhos do parquet público, do FlatGeobuf de pontos e do PMTiles |
 | `[tiles]` | nome da camada, zooms e atributos levados para os tiles |
+| `[referencias.sig]` | tabelas do SIG Cisternas (entidades parceiras, executoras e municípios) usadas nos rótulos de parceria e contrato |
 
 ## Etapas
 
@@ -70,6 +71,17 @@ Depois, para ver o mapa, use `servir.bat` na raiz (ver `site/README.md`).
 ### O que o 03 faz
 
 Leva para os tiles só os pontos com coordenada representável em Web Mercator (|lat| ≤ 85,05). Os pontos com "magnitude impossível" ficam só no parquet e no FGB. Os atributos são apenas os de `[tiles].atributos`, mais os calculados em `[tiles.calculados]`, como `CONTRATO` = "nº/ano". O arquivo é gerado como `.novo.pmtiles` e só substitui o definitivo se a verificação passar, então o site continua funcionando durante a geração. No zoom máximo (14) **todos os pontos** ficam no arquivo, e o script confere contando os IDs (`exit 1` se faltar algum). Nos zooms baixos o GDAL descarta pontos quando o tile passa de `MAX_SIZE`/`MAX_FEATURES`.
+
+### Parcerias e contratos (04)
+
+O 04 monta os rótulos dos filtros de parceria e contrato:
+
+- **Parceria** = instrumento (`NU_INSTRUMENTO` + `ANO_INSTRUMENTO`), sempre de uma única parceira. Rótulo `Ano - UF - nº - nome resumido`, do ano mais recente para o mais antigo.
+- **Contrato** = `NU_CONTRATO/ANO_CONTRATO` + executora. Rótulo `nome resumido - nº/ano`. Nos tiles, ele é identificado por `CONTRATO` + `SG_ENTIDADE_EXECUTORA` + `SG_ENTIDADE_PARCEIRA`, por isso não é preciso regerar os tiles.
+- **UF** = UF da sede da entidade parceira, pelo município da sede no SIG (`TB_MUNICIPIO`, código IBGE).
+- **Nome resumido:** para município, o nome sem "Município de" (a sigla do SIG é cortada em 20 caracteres); para as demais entidades, a sigla sem o prefixo "UF - " e sem o sufixo " - UF".
+
+As tabelas do SIG ficam em `dados/referencias/Dados_SIG/` (local, fora do Git). Só se leem colunas institucionais (CNPJ, nome, sigla, município da sede). A tabela de executoras também traz nome, CPF, telefone e e-mail do representante legal, que **nunca** são lidos. Sem as tabelas, o 04 usa a sigla da base e UF `??`.
 
 ## Como trocar a base (ex.: coordenadas corrigidas)
 

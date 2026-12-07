@@ -49,7 +49,7 @@
   // ------------------------------------------------------------------ estado
   const st = {
     uf: null, mun: null, munIdx: -1, com: null, modelos: new Set(),
-    parceira: null, contrato: null, tempo: "todos", ano: null, mes: null, de: null, ate: null,
+    parceria: null, contrato: null, tempo: "todos", ano: null, mes: null, de: null, ate: null,
     cor: "unica", base: "satelite", calor: false, area: true, ocultarFora: true,
   };
   let resumo, cubo, map, coresModelo = {}, baseLayers = [], fichaLista = [], fichaPos = 0;
@@ -103,7 +103,7 @@
   }
 
   function contar() {
-    const { mun, contrato, dia, com, n, modelo, parceira, mapa } = cubo;
+    const { mun, contrato, dia, com, n, modelo, parceria, mapa } = cubo;
     const N = n.length;
     const ufAlvo = st.uf ? idxUf[st.uf] : -1;
     const munAlvo = st.munIdx;
@@ -111,7 +111,7 @@
     if (st.com && munAlvo >= 0) comAlvo = idxComunidade(resumo.municipios[munAlvo], st.com) + 1;
     const mascara = new Uint8Array(resumo.modelos.length);
     resumo.modelos.forEach((m, i) => { mascara[i] = st.modelos.has(m.cod) ? 1 : 0; });
-    const parAlvo = st.parceira ? resumo.parceiras.findIndex((p) => p.sigla === st.parceira) : -1;
+    const parAlvo = st.parceria == null ? -1 : st.parceria;
     const conAlvo = st.contrato == null ? -1 : st.contrato;
     const [a, b] = intervaloTempo();
     const d0 = a ? paraDia(a) : -1, d1 = b ? paraDia(b) : 1e9;
@@ -120,7 +120,7 @@
       if (munAlvo >= 0 ? mun[i] !== munAlvo : (ufAlvo >= 0 && munUfIdx[mun[i]] !== ufAlvo)) continue;
       if (comAlvo >= 0 && com[i] !== comAlvo) continue;
       if (!mascara[modelo[i]]) continue;
-      if (parAlvo >= 0 && parceira[i] !== parAlvo) continue;
+      if (parAlvo >= 0 && parceria[i] !== parAlvo) continue;
       if (conAlvo >= 0 && contrato[i] !== conAlvo) continue;
       if (dia[i] < d0 || dia[i] > d1) continue;
       total += n[i];
@@ -142,10 +142,14 @@
     }
     if (st.modelos.size < resumo.modelos.length)
       f.push(["in", ["get", "NU_MODELO_TECNOLOGIA"], ["literal", [...st.modelos]]]);
-    if (st.parceira) f.push(["==", ["get", "SG_ENTIDADE_PARCEIRA"], st.parceira]);
-    if (st.contrato != null) {
-      const c = resumo.contratos[st.contrato];
-      f.push(["==", ["get", "CONTRATO"], c.contrato], ["==", ["get", "SG_ENTIDADE_EXECUTORA"], c.executora]);
+    if (st.parceria != null) {
+      // Parceria = instrumento. Nos tiles, contrato = CONTRATO + SG_ENTIDADE_EXECUTORA (+ sigla da parceira).
+      const p = resumo.parcerias[st.parceria];
+      f.push(["==", ["get", "SG_ENTIDADE_PARCEIRA"], p.parceira]);
+      const cs = st.contrato != null ? [st.contrato] : p.contratos;
+      if (st.contrato != null || resumo.parcerias.some((o) => o !== p && o.parceira === p.parceira))
+        f.push(["in", ["concat", ["get", "CONTRATO"], "|", ["get", "SG_ENTIDADE_EXECUTORA"]],
+          ["literal", cs.map((i) => `${resumo.contratos[i].contrato}|${resumo.contratos[i].executora}`)]]);
     }
     const [a, b] = intervaloTempo();
     if (a) f.push([">=", REF, a]);
@@ -223,11 +227,9 @@
       const um = resumo.modelos.find((m) => st.modelos.has(m.cod));
       f.push({ sec: "tecnologia", txt: nm === 1 ? um.nome : `${nm} de ${tot} modelos`, limpar: () => $("mod-todos").click() });
     }
-    if (st.parceira) f.push({ sec: "parceria", txt: `Parceira: ${st.parceira}`, limpar: () => { $("f-parceira").value = ""; disparar("f-parceira"); } });
-    if (st.contrato != null) {
-      const c = resumo.contratos[st.contrato];
-      f.push({ sec: "parceria", txt: `Contrato ${c.contrato} — ${c.executora}`, limpar: () => { $("f-contrato").value = ""; disparar("f-contrato"); } });
-    }
+    if (st.parceria != null) f.push({ sec: "parceria", txt: `Parceria: ${resumo.parcerias[st.parceria].rotulo}`, limpar: () => { $("f-parceria").value = ""; disparar("f-parceria"); } });
+    if (st.contrato != null)
+      f.push({ sec: "parceria", txt: `Contrato: ${resumo.contratos[st.contrato].rotulo}`, limpar: () => { $("f-contrato").value = ""; disparar("f-contrato"); } });
     return f;
   }
   function resumoFiltros() {
@@ -248,7 +250,8 @@
     $("res-local").textContent = st.mun ? resumo.municipios[st.munIdx].nome + (st.com ? " · 1 comunidade" : "") : (st.uf || "");
     const nm = st.modelos.size, tot = resumo.modelos.length;
     $("res-tecnologia").textContent = nm < tot ? `${nm} selecionada${nm === 1 ? "" : "s"}` : "";
-    $("res-parceria").textContent = [st.parceira, st.contrato != null ? "1 contrato" : ""].filter(Boolean).join(" · ");
+    $("res-parceria").textContent = st.parceria == null ? ""
+      : [resumo.parcerias[st.parceria].rotulo, st.contrato != null ? resumo.contratos[st.contrato].rotulo : ""].filter(Boolean).join(" · ");
     $("res-exibicao").textContent = st.ocultarFora ? "" : "mostrando fora do município";
     $("res-cores").textContent = st.cor === "modelo" ? "por modelo" : st.cor === "qualidade" ? "por qualidade" : "";
   }
@@ -264,7 +267,7 @@
   // Os pontos de zoom baixo só conhecem UF, modelo, ano e o seletor. Com outros filtros (ou cor
   // por qualidade), o mapa usa os tiles completos em todos os zooms (amostrados em zoom baixo).
   function baixoAplicavel() {
-    return !!C.pontosBaixo && !st.mun && !st.com && !st.parceira && st.contrato == null
+    return !!C.pontosBaixo && !st.mun && !st.com && st.parceria == null
       && (st.tempo === "todos" || st.tempo === "ano") && st.cor !== "qualidade";
   }
   function filtroBaixo() {
@@ -603,17 +606,25 @@
   }
 
   // ------------------------------------------------------------------ painel de filtros
+  // Segundo nível: só os contratos da parceria escolhida. Com um único contrato, ele já aparece
+  // selecionado (o filtro da parceria equivale ao do contrato, então st.contrato fica nulo).
   function preencherContratos() {
-    const sel = $("f-contrato"), pIdx = st.parceira ? resumo.parceiras.findIndex((p) => p.sigla === st.parceira) : -1;
-    sel.innerHTML = '<option value="">Todos</option>';
-    resumo.contratos.forEach((c, i) => {
-      if (pIdx >= 0 && !c.parceiras.includes(pIdx)) return;
-      const o = document.createElement("option");
-      o.value = i; o.textContent = `${c.contrato} — ${c.executora} (${fmt.format(c.n)})`;
+    const sel = $("f-contrato"), p = st.parceria == null ? null : resumo.parcerias[st.parceria];
+    sel.innerHTML = "";
+    if (!p) {
+      sel.append(new Option("Selecione uma parceria antes", ""));
+      sel.disabled = true; st.contrato = null; return;
+    }
+    const um = p.contratos.length === 1;
+    if (!um) sel.append(new Option(`Todos (${p.contratos.length})`, ""));
+    p.contratos.forEach((i) => {
+      const c = resumo.contratos[i], o = new Option(c.rotulo, um ? "" : i);
+      o.title = `${c.nome || c.executora} — ${fmt.format(c.n)} tecnologias`;
       sel.append(o);
     });
-    if (st.contrato != null && sel.querySelector(`option[value="${st.contrato}"]`)) sel.value = st.contrato;
-    else st.contrato = null;
+    sel.disabled = um;
+    if (st.contrato != null && p.contratos.includes(st.contrato)) sel.value = st.contrato;
+    else { st.contrato = null; sel.value = ""; }
   }
 
   function iniciarPainel() {
@@ -696,8 +707,15 @@
     $("mod-nenhum").addEventListener("click", () => todosModelos(false));
 
     // Parceria / contrato
-    resumo.parceiras.forEach((p) => $("f-parceira").append(new Option(`${p.sigla} (${fmt.format(p.n)})`, p.sigla)));
-    $("f-parceira").addEventListener("change", (e) => { st.parceira = e.target.value || null; preencherContratos(); atualizar(); });
+    resumo.parcerias.forEach((p, i) => {
+      const o = new Option(p.rotulo, i);
+      o.title = `${p.nome || p.parceira} — ${fmt.format(p.n)} tecnologias`;
+      $("f-parceria").append(o);
+    });
+    $("f-parceria").addEventListener("change", (e) => {
+      st.parceria = e.target.value === "" ? null : +e.target.value; st.contrato = null;
+      preencherContratos(); atualizar();
+    });
     preencherContratos();
     $("f-contrato").addEventListener("change", (e) => { st.contrato = e.target.value === "" ? null : +e.target.value; atualizar(); });
 
@@ -715,7 +733,7 @@
     $("btn-limpar").addEventListener("click", () => {
       document.querySelector('input[name="tempo"][value="todos"]').click();
       st.de = st.ate = null; $("tempo-de").value = $("tempo-ate").value = "";
-      st.parceira = null; $("f-parceira").value = ""; preencherContratos(); st.contrato = null;
+      st.parceria = null; $("f-parceria").value = ""; st.contrato = null; preencherContratos();
       st.uf = null; $("f-uf").value = "";
       lista.querySelectorAll("input").forEach((i) => { i.checked = true; });
       st.modelos = new Set(resumo.modelos.map((m) => m.cod));
@@ -742,6 +760,7 @@
     $("ficha-nav").hidden = fichaLista.length < 2;
     $("ficha-pos").textContent = `${fichaPos + 1} de ${fichaLista.length} tecnologias neste ponto`;
     const q = p.QUALIDADE_COORD || "ok";
+    const ct = contratoDoPonto(p);
     $("ficha-corpo").innerHTML = `
       <dl>
         ${linha("Modelo", `${p.NU_MODELO_TECNOLOGIA}${mod.uso ? ` · ${mod.uso} · ${mod.finalidade}` : ""}`)}
@@ -754,9 +773,10 @@
         ${linha("Conclusão", dataBR(p.DT_FIM_CONSTR))}
         ${linha("Cadastro", p.DT_CRIACAO ? dataBR(p.DT_CRIACAO) : null)}
         ${linha("Data da informação", p.DT_INFO ? dataBR(p.DT_INFO) : null)}
-        ${linha("Parceira", p.SG_ENTIDADE_PARCEIRA)}
-        ${linha("Executora", p.SG_ENTIDADE_EXECUTORA)}
-        ${linha("Contrato", p.CONTRATO)}
+        ${linha("Parceria", ct ? resumo.parcerias[ct.parceria].rotulo : null)}
+        ${linha("Parceira", ct && resumo.parcerias[ct.parceria].nome || p.SG_ENTIDADE_PARCEIRA)}
+        ${linha("Contrato", ct ? ct.rotulo : p.CONTRATO)}
+        ${linha("Executora", ct && ct.nome || p.SG_ENTIDADE_EXECUTORA)}
         ${linha("Identificador", p.ID_TEC_SOC_CONSTRUIDA)}
       </dl>
       <div class="qualidade ${q === "ok" ? "ok" : "problema"}">
@@ -765,6 +785,14 @@
       <p class="ficha-nota">Ficha pública: não inclui nome, CPF nem endereço do beneficiário.
         Coordenadas como registradas na base (ainda não corrigidas); precisão de exibição ≈ 1 m.</p>`;
     map.setFilter("selecao", ["==", ["get", "ID_TEC_SOC_CONSTRUIDA"], p.ID_TEC_SOC_CONSTRUIDA]);
+  }
+  let idxContrato;
+  function contratoDoPonto(p) {
+    if (!idxContrato) {
+      idxContrato = new Map();
+      resumo.contratos.forEach((c) => idxContrato.set(`${c.contrato}|${c.executora}|${c.parceira}`, c));
+    }
+    return idxContrato.get(`${p.CONTRATO}|${p.SG_ENTIDADE_EXECUTORA}|${p.SG_ENTIDADE_PARCEIRA}`) || null;
   }
   // Texto específico quando o ponto está fora do município informado (teste com a malha do IBGE).
   function textoMunicipio(p, q) {

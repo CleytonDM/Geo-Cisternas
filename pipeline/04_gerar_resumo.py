@@ -4,13 +4,17 @@
 Entrada: parquet público ([saida].parquet do config.toml). Nunca lê a base bruta.
 Saídas (em site/data/):
   resumo.json   listas para os menus: UFs, municípios (código IBGE, bbox, comunidades),
-                modelos, parceiras, contratos; e a descrição do cubo.
-  cubo.bin.gz   contagens agregadas por município × modelo × parceira × contrato ×
+                modelos, parcerias (instrumentos), contratos; e a descrição do cubo.
+  cubo.bin.gz   contagens agregadas por município × modelo × parceria × contrato ×
                 dia da data de referência × comunidade × "aparece no mapa".
                 Binário colunar (little-endian), compactado com gzip.
 
 Data de referência (filtro de tempo): DT_FIM_CONSTR; se nula, DT_INICIO_CONSTR.
 Nada pessoal: só contagens e nomes de lugares/entidades. Verificado no fim (exit 1).
+
+Parcerias e contratos: rótulos "Ano - UF - nº - parceira" e "executora - nº/ano", com nome
+resumido e UF da sede vindos das tabelas do SIG Cisternas ([referencias.sig] do config.toml).
+Das tabelas do SIG só se leem colunas institucionais (CNPJ, nome, sigla, município da sede).
 
 Uso:
     .venv\\Scripts\\python pipeline\\04_gerar_resumo.py [--config pipeline\\config.toml]
@@ -72,6 +76,41 @@ def item_comunidade(nome: str, chave: str, variantes: list[str]):
     return [nome, variantes] if normalizar_js(nome) == chave else [nome, variantes, chave]
 
 
+def nome_resumido(sigla: str, nome: str | None) -> str:
+    """Nome curto para os rótulos. Município: nome sem "Município de" e sem "- UF" (a sigla do SIG
+    é truncada em 20 caracteres). Demais: sigla sem o prefixo "UF - " e sem o sufixo " - UF".
+    Hífen com espaços dentro do nome vira hífen simples, para o " - " separar só os campos."""
+    nome = re.sub(r"\s+", " ", (nome or "").strip())
+    if nome.startswith("Município de"):
+        s = re.sub(r"\s*-\s*[A-Z]{2}$", "", re.sub(r"^(Município de\s+)+", "", nome))
+    else:
+        s = re.sub(r"\s+", " ", (sigla or "").strip())
+        s = re.sub(r"^[A-Z]{2} - ", "", s)
+        s = re.sub(r"\s*-\s*([A-Z]{2})?$", "", s)
+    return re.sub(r"\s+-\s+", "-", s).strip() or (sigla or "").strip()
+
+
+def carregar_entidades(con, cfg: dict) -> dict[str, tuple[str, str | None, str]]:
+    """CNPJ -> (nome resumido, nome completo, UF da sede), das tabelas do SIG.
+    Lê SÓ colunas institucionais: a tabela de executoras também tem dados do representante legal."""
+    ref = cfg.get("referencias", {}).get("sig", {})
+    arqs = {k: caminho(ref[k]) for k in ("entidade_parceira", "entidade_executora", "municipio") if k in ref}
+    if len(arqs) < 3 or not all(p.exists() for p in arqs.values()):
+        print("AVISO: tabelas do SIG ausentes; rótulos com a sigla da base e UF '??'.")
+        return {}
+    rd = lambda p, cols: f"SELECT {cols} FROM read_csv('{p.as_posix()}', header=true, all_varchar=true, quote='\"', escape='\"')"  # noqa: E731
+    con.execute("CREATE TEMP TABLE sig_mun AS " + rd(arqs["municipio"], "PK_MUNICIPIO, NU_COD_COMPLETO_MUNICIPIO AS ibge"))
+    ent = {}
+    for chave in ("entidade_executora", "entidade_parceira"):  # parceira prevalece se o CNPJ estiver nas duas
+        for cnpj, sg, nome, ibge in con.execute(f"""
+                SELECT e.NU_CNPJ, e.SG_ENTIDADE, e.NO_ENTIDADE, m.ibge
+                FROM ({rd(arqs[chave], "NU_CNPJ, SG_ENTIDADE, NO_ENTIDADE, FK_MUNICIPIO")}) e
+                LEFT JOIN sig_mun m ON m.PK_MUNICIPIO = e.FK_MUNICIPIO""").fetchall():
+            uf = UF_NOME.get((ibge or "")[:2], ("??", ""))[0]
+            ent[cnpj] = (nome_resumido(sg, nome), re.sub(r"\s+", " ", nome or "").strip() or None, uf)
+    return ent
+
+
 def cpf_valido(s: str) -> bool:
     if len(s) != 11 or not s.isdigit() or s == s[0] * 11:
         return False
@@ -95,8 +134,10 @@ def main() -> None:
           CO_IBGE AS cod, SG_UF AS uf, NO_MUNICIPIO AS mun,
           NU_MODELO_TECNOLOGIA AS modelo, SG_TECNOLOGIA AS tecnologia,
           NO_TIPO_USO AS uso, NO_TIPO_FINALIDADE AS finalidade,
-          SG_ENTIDADE_PARCEIRA AS parceira,
+          SG_ENTIDADE_PARCEIRA AS parceira, CNPJ_PARCEIRA AS cnpj_par,
+          NU_INSTRUMENTO AS nu_inst, ANO_INSTRUMENTO::VARCHAR AS ano_inst,
           NU_CONTRATO || '/' || ANO_CONTRATO::VARCHAR AS contrato, SG_ENTIDADE_EXECUTORA AS executora,
+          CNPJ_EXECUTORA AS cnpj_exe, NU_CONTRATO AS nu_ct, ANO_CONTRATO AS ano_ct,
           NO_COMUNIDADE AS comunidade,
           date_diff('day', DATE '{DIA0}', coalesce(DT_FIM_CONSTR, DT_INICIO_CONSTR)::DATE) AS dia,
           -- mapa: 0 = sem coordenada utilizável (não está nos tiles); 1 = no mapa; 2 = no mapa, mas fora do
@@ -140,33 +181,59 @@ def main() -> None:
     modelos = q("""SELECT modelo, any_value(tecnologia), any_value(uso), any_value(finalidade), count(*)
                    FROM p GROUP BY 1 ORDER BY 5 DESC""")
     mod_idx = {m[0]: i for i, m in enumerate(modelos)}
-    parceiras = q("SELECT parceira, count(*) FROM p GROUP BY 1 ORDER BY 1")
-    par_idx = {m[0]: i for i, m in enumerate(parceiras)}
-    contratos = q("""SELECT contrato, executora, list(DISTINCT parceira ORDER BY parceira), count(*),
-                       min(dia), max(dia)
-                     FROM p GROUP BY 1, 2 ORDER BY 2, 1""")
-    con_idx = {(c[0], c[1]): i for i, c in enumerate(contratos)}
-    if len(parceiras) > 255 or len(modelos) > 255:
-        sys.exit("ERRO: dimensão maior que 255 para índice u8")
+    # Parceria = instrumento (nº + ano), sempre de uma única parceira. Contrato = nº/ano + executora;
+    # nos tiles ele é identificado por CONTRATO + SG_ENTIDADE_EXECUTORA + SG_ENTIDADE_PARCEIRA.
+    ent = carregar_entidades(con, cfg)
+    info = lambda cnpj, sigla: ent.get(cnpj) or (nome_resumido(sigla, None), None, "??")  # noqa: E731
+    if q("""SELECT count(*) FROM (SELECT ano_inst, nu_inst FROM p GROUP BY 1, 2 HAVING count(DISTINCT cnpj_par) > 1)""")[0][0] \
+            or q("""SELECT count(*) FROM (SELECT contrato, executora, parceira FROM p GROUP BY 1, 2, 3
+                    HAVING count(DISTINCT (ano_inst, nu_inst)) > 1 OR count(DISTINCT cnpj_exe) > 1)""")[0][0]:
+        sys.exit("ERRO: instrumento com mais de uma parceira, ou contrato ambíguo entre instrumentos/executoras")
+    parcerias = []
+    for ano, nu, sg, cnpj, k in q("""SELECT ano_inst, nu_inst, any_value(parceira), any_value(cnpj_par), count(*)
+                                     FROM p GROUP BY 1, 2"""):
+        curto, nome, uf = info(cnpj, sg)
+        parcerias.append({"rotulo": f"{ano} - {uf} - {nu} - {curto}", "parceira": sg, "nome": nome,
+                          "ano": int(ano), "uf": uf, "numero": nu, "n": k})
+    parcerias.sort(key=lambda r: (-r["ano"], r["uf"], int(r["numero"]) if r["numero"].isdigit() else 0, r["numero"]))
+    pc_idx = {(str(r["ano"]), r["numero"]): i for i, r in enumerate(parcerias)}
+    contratos = []
+    for ct, ex, sg, cnpj, ano, nu, nu_ct, ano_ct, k, d0, d1 in q("""
+            SELECT contrato, executora, parceira, any_value(cnpj_exe), any_value(ano_inst), any_value(nu_inst),
+                   any_value(nu_ct), any_value(ano_ct), count(*), min(dia), max(dia)
+            FROM p GROUP BY 1, 2, 3"""):
+        curto, nome, _ = info(cnpj, ex)
+        contratos.append({"rotulo": f"{curto} - {ct}", "contrato": ct, "executora": ex, "parceira": sg, "nome": nome,
+                          "parceria": pc_idx[(ano, nu)], "n": k, "dia_min": d0, "dia_max": d1,
+                          "_ordem": (pc_idx[(ano, nu)], -int(ano_ct), int(nu_ct) if nu_ct.isdigit() else 0, curto)})
+    contratos.sort(key=lambda c: c.pop("_ordem"))
+    for i, c in enumerate(contratos):
+        parcerias[c["parceria"]].setdefault("contratos", []).append(i)
+    con_idx = {(c["contrato"], c["executora"], c["parceira"]): i for i, c in enumerate(contratos)}
+    if len(set(r["rotulo"] for r in parcerias)) != len(parcerias):
+        sys.exit("ERRO: rótulos de parceria repetidos")
+    if len(modelos) > 255 or len(parcerias) > 65535 or len(contratos) > 65535:
+        sys.exit("ERRO: dimensão grande demais para o índice do cubo")
 
     bb = lambda r: [round(v, 4) for v in r] if all(v is not None for v in r) else None  # noqa: E731
 
     # ---- Cubo ---------------------------------------------------------------
     linhas = q("""SELECT cod, modelo, parceira, contrato, executora, dia, comunidade, mapa, count(*)
-                  FROM p GROUP BY ALL""")
+                  FROM p GROUP BY ALL""")  # parceira entra só para achar o contrato (e dele a parceria)
     n = len(linhas)
     a_mun = np.empty(n, "<u2"); a_con = np.empty(n, "<u2"); a_dia = np.empty(n, "<u2")
     a_com = np.empty(n, "<u2"); a_n = np.empty(n, "<u2")
-    a_mod = np.empty(n, "u1"); a_par = np.empty(n, "u1"); a_map = np.empty(n, "u1")
+    a_par = np.empty(n, "<u2"); a_mod = np.empty(n, "u1"); a_map = np.empty(n, "u1")
     for i, (cod, mo, pa_, ct, ex, dia, cm, mp, k) in enumerate(linhas):
         if k > 65535:
             sys.exit("ERRO: contagem > 65535 numa célula do cubo")
-        a_mun[i] = mun_idx[cod]; a_mod[i] = mod_idx[mo]; a_par[i] = par_idx[pa_]
-        a_con[i] = con_idx[(ct, ex)]; a_dia[i] = dia; a_n[i] = k; a_map[i] = mp
+        ci = con_idx[(ct, ex, pa_)]
+        a_mun[i] = mun_idx[cod]; a_mod[i] = mod_idx[mo]; a_par[i] = contratos[ci]["parceria"]
+        a_con[i] = ci; a_dia[i] = dia; a_n[i] = k; a_map[i] = mp
         a_com[i] = com_idx[cod][cm] if cm is not None else 0
     ordem = np.lexsort((a_dia, a_mun))  # ordena por município, depois dia
     colunas = [("mun", a_mun), ("contrato", a_con), ("dia", a_dia), ("com", a_com), ("n", a_n),
-               ("modelo", a_mod), ("parceira", a_par), ("mapa", a_map)]
+               ("parceria", a_par), ("modelo", a_mod), ("mapa", a_map)]
     binario = b"".join(arr[ordem].tobytes() for _, arr in colunas)
 
     resumo = {
@@ -187,9 +254,10 @@ def main() -> None:
                         "comunidades": [item_comunidade(n, k_, vs) for n, k_, vs in comunidades.get(c, [])]}
                        for c, nm, uf, k, *r in municipios],
         "modelos": [{"cod": c, "nome": nm, "uso": u, "finalidade": f, "n": k} for c, nm, u, f, k in modelos],
-        "parceiras": [{"sigla": s, "n": k} for s, k in parceiras],
-        "contratos": [{"contrato": c, "executora": e, "parceiras": [par_idx[x] for x in ps], "n": k,
-                       "dia_min": d0, "dia_max": d1} for c, e, ps, k, d0, d1 in contratos],
+        # parcerias: do ano mais recente para o mais antigo; "contratos" = índices em contratos.
+        # contratos: chave nos tiles = CONTRATO + SG_ENTIDADE_EXECUTORA + SG_ENTIDADE_PARCEIRA.
+        "parcerias": parcerias,
+        "contratos": contratos,
     }
     texto = json.dumps(resumo, ensure_ascii=False, separators=(",", ":"))
 
@@ -207,7 +275,8 @@ def main() -> None:
         "linhas_cubo": n, "total": resumo["total"], "total_no_mapa": resumo["total_no_mapa"],
         "total_ocultavel_fora_municipio": resumo["total_ocultavel_fora_municipio"],
         "municipios": len(municipios), "comunidades": sum(len(v) for v in comunidades.values()),
-        "modelos": len(modelos), "parceiras": len(parceiras), "contratos": len(contratos),
+        "modelos": len(modelos), "parcerias": len(parcerias), "contratos": len(contratos),
+        "parcerias_uf_desconhecida": sum(r["uf"] == "??" for r in parcerias),
         "bytes_resumo_json": (SAIDA / "resumo.json").stat().st_size,
         "bytes_cubo_bin": len(binario), "bytes_cubo_gz": (SAIDA / "cubo.bin.gz").stat().st_size,
     }, ensure_ascii=False, indent=1))

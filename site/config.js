@@ -6,14 +6,17 @@
 const DADOS_BASE_URL = "https://pub-62b1ed846c22491780348c7ec16f5e68.r2.dev";
 const LOCAL = ["localhost", "127.0.0.1", "[::1]", ""].includes(location.hostname);
 const BASE = LOCAL ? "." : DADOS_BASE_URL;
+// Versão do resumo/cubo: troque quando o formato mudar junto com o app.js, para o navegador não
+// misturar o app novo com um resumo antigo guardado em cache (e vice-versa).
+const VERSAO_DADOS = "2026-12-07";
 
 window.CONFIG = {
   // Vector tiles dos pontos (gerados por pipeline/03_gerar_tiles.py).
   tiles: `${BASE}/tiles/cisternas.pmtiles`,
   camada: "cisternas",
   // Dados de menus e totalizador (gerados por pipeline/04_gerar_resumo.py).
-  resumo: `${BASE}/data/resumo.json`,
-  cubo: `${BASE}/data/cubo.bin.gz`,
+  resumo: `${BASE}/data/resumo.json?v=${VERSAO_DADOS}`,
+  cubo: `${BASE}/data/cubo.bin.gz?v=${VERSAO_DADOS}`,
   // Áreas estimadas das comunidades, um GeoJSON por município (pipeline/05_gerar_areas_comunidades.py).
   areas: `${BASE}/data/comunidades`,
   // Pontos de zoom baixo/médio com desbaste por pixel (pipeline/07_gerar_pontos_zoom_baixo.py):

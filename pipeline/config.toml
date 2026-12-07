@@ -73,3 +73,13 @@ atributos = [
 # Nome = expressão SQL (DuckDB) sobre colunas do parquet público.
 # CONTRATO = "nº/ano" do contrato; junto com SG_ENTIDADE_EXECUTORA identifica o contrato.
 CONTRATO = "NU_CONTRATO || '/' || ANO_CONTRATO::VARCHAR"
+
+[referencias.sig]
+# Tabelas do SIG Cisternas usadas para os rótulos de parceria e contrato (04_gerar_resumo.py).
+# Ficam só na máquina local (dados/referencias/ não vai para o Git). Delas só se leem colunas
+# institucionais (CNPJ, nome, sigla, município da sede): a tabela de executoras também traz
+# dados pessoais do representante legal, que NUNCA são lidos.
+# Se faltarem, os rótulos usam a sigla da base e a UF fica "??".
+entidade_parceira = "dados/referencias/Dados_SIG/TB_ENTIDADE_PARCEIRA_202612062047.csv"
+entidade_executora = "dados/referencias/Dados_SIG/TB_ENTIDADE_EXECUTORA_202612062047.csv"
+municipio = "dados/referencias/Dados_SIG/TB_MUNICIPIO_202612062051.csv"
