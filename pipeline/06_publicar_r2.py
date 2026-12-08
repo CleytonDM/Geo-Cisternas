@@ -156,7 +156,7 @@ def main() -> None:
     print(f"Enviados: {enviados} · já atualizados: {pulados}")
     if env.get("R2_PUBLIC_URL"):
         print(f"Teste: {env['R2_PUBLIC_URL'].rstrip('/')}/data/resumo.json")
-        print("Depois, em site/config.js, troque DADOS_BASE_URL por essa URL pública e faça commit.")
+        print("No GitHub Pages o site usa DADOS_R2_PUBLICO (site/config.js); no Cloudflare Pages lê /dados pelo binding.")
 
 
 if __name__ == "__main__":

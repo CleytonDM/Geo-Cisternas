@@ -62,3 +62,7 @@ docs/capturas/
 
 # Modelo de configuração do R2 (sem segredos) pode ir para o Git
 !.env.exemplo
+
+# Cloudflare Pages: site montado e estado local do wrangler
+_site/
+.wrangler/

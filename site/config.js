@@ -1,11 +1,15 @@
 // Configuração do mapa. Edite aqui para trocar logos, imagem de satélite, cores e fontes.
 // Onde estão os dados (tiles, resumo, cubo, áreas):
 // - rodando localmente (servir.bat / localhost): nas pastas do próprio site (./tiles, ./data);
-// - publicado (GitHub Pages): no bucket do Cloudflare R2. Troque DADOS_BASE_URL pela URL pública do bucket
-//   (ex.: https://pub-xxxxxxxx.r2.dev ou um domínio próprio), sem barra no final.
-const DADOS_BASE_URL = "https://pub-62b1ed846c22491780348c7ec16f5e68.r2.dev";
+// - publicado no Cloudflare Pages (*.pages.dev ou domínio próprio do Pages): em /dados, no mesmo domínio,
+//   servido do bucket R2 pela Pages Function functions/dados/[[caminho]].js (binding DADOS);
+// - publicado no GitHub Pages (*.github.io, enquanto existir): na URL pública do bucket R2 (r2.dev).
+//   Se o bucket ganhar um domínio próprio (ex.: https://dados.seudominio.org), troque DADOS_R2_PUBLICO por ele
+//   e, se quiser, use-o também no Pages trocando DADOS_PAGES. Sem barra no final.
+const DADOS_R2_PUBLICO = "https://pub-62b1ed846c22491780348c7ec16f5e68.r2.dev";
+const DADOS_PAGES = "/dados";
 const LOCAL = ["localhost", "127.0.0.1", "[::1]", ""].includes(location.hostname);
-const BASE = LOCAL ? "." : DADOS_BASE_URL;
+const BASE = LOCAL ? "." : location.hostname.endsWith("github.io") ? DADOS_R2_PUBLICO : DADOS_PAGES;
 // Versão do resumo/cubo: troque quando o formato mudar junto com o app.js, para o navegador não
 // misturar o app novo com um resumo antigo guardado em cache (e vice-versa).
 const VERSAO_DADOS = "2026-12-07";
