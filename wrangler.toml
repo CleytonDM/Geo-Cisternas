@@ -2,7 +2,7 @@
 # - O site estático é montado em _site/ por montar_site.sh (a partir de site/, sem dados nem servir.py).
 # - functions/dados/[[caminho]].js serve /dados/* a partir do bucket R2 ligado como DADOS.
 # Troque bucket_name se o seu bucket tiver outro nome (é o R2_BUCKET do .env).
-name = "geo-cisternas"
+name = "mapas-cisternas"
 pages_build_output_dir = "_site"
 compatibility_date = "2025-12-01"
 

@@ -97,3 +97,18 @@ ibge_quilombolas = "dados/referencias/unidades_territoriais/ibge_tq/BR_TQ_2apura
 apelidos = { "Paraná De Baixo" = "Nossa Senhora da Graça" }
 # Inclui no tipo "Comunidade Quilombola" todos os territórios do IBGE, também os que não estão na lista do SIG.
 incluir_todos_quilombolas_ibge = true
+
+[correcoes]
+# Correção de coordenadas (09_corrigir_coordenadas.py). A base original nunca é alterada.
+# Só as regras listadas aqui são aplicadas no modo --aplicar. Ver docs/regras_correcao_coordenadas.md.
+# Regras de correção: R01..R06. Regras de revisão (só marcam para conferência, sem alterar): V01..V08.
+regras_aprovadas = []
+revisoes_aprovadas = []
+# Não corrige quando duas regras levam a pontos diferentes (> ~1 km): vai para revisão.
+pular_ambiguos = true
+pasta = "dados/processados_privado/correcoes"
+# Base bruta com as coordenadas corrigidas (tem dados pessoais: fica local). Entrada do 02 com --entrada.
+base_corrigida = "dados/processados_privado/base_corrigida.parquet"
+# Formato dos CSV de exportação para o SIG.
+csv_separador = ";"
+csv_decimal = ","

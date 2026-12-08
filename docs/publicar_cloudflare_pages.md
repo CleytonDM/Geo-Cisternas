@@ -31,15 +31,15 @@ Cada requisição a `/dados/*` executa a função, e no plano grátis o Cloudfla
 1. Painel Cloudflare > **Workers & Pages** > **Create** > aba **Pages** > **Connect to Git**.
 2. Autorize o app do Cloudflare no GitHub, de preferência só para o repositório `CleytonDM/Geo-Cisternas`.
 3. Escolha o repositório e preencha:
-   - **Project name:** `geo-cisternas` (vira `geo-cisternas.pages.dev`; se já estiver em uso, escolha outro nome e troque `name` no `wrangler.toml`);
+   - **Project name:** `mapas-cisternas` (vira `mapas-cisternas.pages.dev`; é o `name` do `wrangler.toml`, os dois precisam ser iguais);
    - **Production branch:** `main`;
    - **Framework preset:** None;
    - **Build command:** `bash montar_site.sh`;
    - **Build output directory:** `_site`.
 4. **Save and Deploy**. O `wrangler.toml` da raiz já declara o binding `DADOS` para o bucket `geo-cisternas`; se o seu bucket tem outro nome (o `R2_BUCKET` do `.env`), corrija `bucket_name` antes. Confira em **Settings > Bindings** que aparece `DADOS → R2 bucket`.
-5. Teste: `https://geo-cisternas.pages.dev/dados/data/resumo.json` deve baixar o JSON, e o mapa deve abrir com pontos e totalizador.
+5. Teste: `https://mapas-cisternas.pages.dev/dados/data/resumo.json` deve baixar o JSON, e o mapa deve abrir com pontos e totalizador.
 
-Daí em diante, cada push na `main` publica sozinho, e cada outra branch ganha um endereço de prévia (`<branch>.geo-cisternas.pages.dev`). A atualização de dados continua igual: rodar o pipeline e o `06_publicar_r2.py`.
+Daí em diante, cada push na `main` publica sozinho, e cada outra branch ganha um endereço de prévia (`<branch>.mapas-cisternas.pages.dev`). A atualização de dados continua igual: rodar o pipeline e o `06_publicar_r2.py`.
 
 ## Alternativa: envio direto pelo wrangler (sem ligar o GitHub)
 
