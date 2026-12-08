@@ -144,6 +144,40 @@
     return { total, noMapa, ocultos };
   }
 
+  // Retângulo dos pontos da parceria/contrato escolhidos (com UF, modelos e período em vigor): união
+  // dos retângulos dos municípios onde eles estão. O bbox do município já descarta coordenadas ruins
+  // (04_gerar_resumo.py), então um ponto perdido não puxa o enquadramento para longe.
+  function limitesDaParceria() {
+    const { mun, contrato, dia, n, modelo, parceria, mapa } = cubo;
+    const ufAlvo = st.uf ? idxUf[st.uf] : -1;
+    const mascara = new Uint8Array(resumo.modelos.length);
+    resumo.modelos.forEach((m, i) => { mascara[i] = st.modelos.has(m.cod) ? 1 : 0; });
+    const [a, b] = intervaloTempo();
+    const d0 = a ? paraDia(a) : -1, d1 = b ? paraDia(b) : 1e9;
+    const vistos = new Uint8Array(resumo.municipios.length);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < n.length; i++) {
+      if (parceria[i] !== st.parceria) continue;
+      if (st.contrato != null && contrato[i] !== st.contrato) continue;
+      if (vistos[mun[i]] || mapa[i] === 0 || !mascara[modelo[i]]) continue;
+      if (ufAlvo >= 0 && munUfIdx[mun[i]] !== ufAlvo) continue;
+      if (dia[i] < d0 || dia[i] > d1) continue;
+      vistos[mun[i]] = 1;
+      const bb = resumo.municipios[mun[i]].bbox;
+      if (!bb) continue;
+      x0 = Math.min(x0, bb[0]); y0 = Math.min(y0, bb[1]); x1 = Math.max(x1, bb[2]); y1 = Math.max(y1, bb[3]);
+    }
+    return x0 === Infinity ? null : [x0, y0, x1, y1];
+  }
+  // Ao escolher parceria ou contrato, enquadra os pontos dela. Com município ou unidade escolhidos,
+  // o mapa já está no lugar certo e não se move. Ao limpar a parceria, volta à UF ou ao Brasil.
+  function enquadrarParceria() {
+    if (st.mun || st.ut != null) return;
+    if (st.parceria != null) { enquadrar(limitesDaParceria()); return; }
+    if (st.uf) enquadrar(resumo.ufs.find((x) => x.sigla === st.uf).bbox);
+    else enquadrar(C.limitesIniciais);
+  }
+
   // ------------------------------------------------------------------ filtro do mapa
   function exprFiltro() {
     const f = ["all"];
@@ -913,10 +947,12 @@
     });
     $("f-parceria").addEventListener("change", (e) => {
       st.parceria = e.target.value === "" ? null : +e.target.value; st.contrato = null;
-      preencherContratos(); atualizar();
+      preencherContratos(); atualizar(); enquadrarParceria();
     });
     preencherContratos();
-    $("f-contrato").addEventListener("change", (e) => { st.contrato = e.target.value === "" ? null : +e.target.value; atualizar(); });
+    $("f-contrato").addEventListener("change", (e) => {
+      st.contrato = e.target.value === "" ? null : +e.target.value; atualizar(); enquadrarParceria();
+    });
 
     // Cores
     document.querySelectorAll('input[name="cor"]').forEach((r) => r.addEventListener("change", () => {
